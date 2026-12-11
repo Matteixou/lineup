@@ -170,6 +170,10 @@ export class BoardRenderer {
     app.ticker.add((ticker) => {
       this.tick(ticker.deltaMS);
     });
+    // Après une perte du contexte WebGL, PixiJS recharge ses ressources : la scène est redessinée.
+    app.canvas.addEventListener('webglcontextrestored', () => {
+      this.requestFrame();
+    });
   }
 
   static async create(
@@ -188,6 +192,7 @@ export class BoardRenderer {
         resolution,
         autoDensity: true,
         preference: 'webgl',
+        autoStart: false,
       }),
       fontsReady(),
     ]);
@@ -201,7 +206,27 @@ export class BoardRenderer {
     return new BoardRenderer(app, icons, flag, callbacks);
   }
 
+  private frameRequested = false;
+  private destroyed = false;
+
+  /**
+   * Rendu à la demande : une scène fixe n'est dessinée qu'une fois. Le ticker de PixiJS ne tourne
+   * que pendant une animation ; le reste du temps, chaque changement de scène demande une image à
+   * la trame suivante. Redessiner 60 fois par seconde un plateau immobile coûtait du processeur
+   * pour rien : sans GPU (WebGL logiciel), la partie de bout en bout prenait 116 s au lieu de 32 s.
+   */
+  private requestFrame(): void {
+    if (this.playing || this.frameRequested || this.destroyed) return;
+    this.frameRequested = true;
+    requestAnimationFrame(() => {
+      this.frameRequested = false;
+      if (!this.destroyed && !this.playing) this.app.render();
+    });
+  }
+
   destroy(): void {
+    this.destroyed = true;
+    this.app.ticker.stop();
     this.playing = null;
     this.app.destroy({ removeView: true }, { children: true });
     for (const texture of [...Object.values(this.icons), this.flag]) {
@@ -220,6 +245,7 @@ export class BoardRenderer {
     if (this.playing) return;
     this.drawOverlay(scene);
     this.syncTokens(tokensOf(scene.view, scene.map, scene.side), scene.selected);
+    this.requestFrame();
   }
 
   /** Joue l'animation d'un tour (F12), puis appelle `onDone`. */
@@ -239,11 +265,13 @@ export class BoardRenderer {
     };
     this.clearFx();
     if (steps.length === 0) this.finish();
+    else this.app.ticker.start();
   }
 
   /** Interrompt l'animation sans rappeler `onDone` (l'appelant l'a déjà passée). */
   stop(): void {
     if (!this.playing) return;
+    this.app.ticker.stop();
     this.playing = null;
     this.clearFx();
     if (this.scene) this.render(this.scene);
@@ -569,9 +597,11 @@ export class BoardRenderer {
   private finish(): void {
     const p = this.playing;
     if (!p) return;
+    this.app.ticker.stop();
     this.playing = null;
     this.clearFx();
     p.onDone();
+    this.requestFrame();
   }
 
   private clearFx(): void {

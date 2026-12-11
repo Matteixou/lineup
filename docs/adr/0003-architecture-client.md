@@ -27,7 +27,10 @@ ses unités (F13), et tenir sous une CSP stricte, avec un paquet initial de moin
 4. **PixiJS chargé à la demande**, dès l'entrée en file d'attente. Le paquet initial pèse
    149 Ko gzip, styles compris ; le plateau et PixiJS, environ 105 Ko de plus. Le rendu ne
    connaît ni le réseau ni les règles : il dessine une scène calculée sans PixiJS
-   (`buildScene`), testée en jsdom.
+   (`buildScene`), testée en jsdom. Il dessine à la demande : le ticker de PixiJS ne tourne que
+   pendant une animation, et une scène fixe n'est dessinée qu'une fois. Sans GPU (WebGL
+   logiciel, comme sur un runner de CI), redessiner 60 fois par seconde un plateau immobile
+   faisait durer la partie de bout en bout 116 s au lieu de 32 s.
 5. **Le canevas est doublé par le HTML.** Il est masqué aux lecteurs d'écran ; la liste des
    unités, leurs ordres, le journal des tours et la description de la case visée (région
    `aria-live`) donnent la même information. Tout se joue au clavier.
