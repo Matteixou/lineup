@@ -197,7 +197,7 @@ jobs:
   # Activé par la variable de dépôt DEPLOIEMENT_ACTIF=true, une fois le VPS et les secrets en place
   # (docs/deploiement.md). Sans elle, la CI s'arrête aux images, et main reste vert.
   deploiement:
-    name: Déploiement (${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'préproduction' }})
+    name: Déploiement
     if: vars.DEPLOIEMENT_ACTIF == 'true'
     needs: images
     runs-on: ubuntu-latest
