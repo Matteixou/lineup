@@ -14,12 +14,18 @@ import { clickCell, register, uniqueName, watchProblems } from './helpers';
  *   donc 65, 30, puis 0 PV : ils sont mis hors de combat ensemble au tour 5 ;
  * - tour 6 : le camp B abandonne.
  * Le camp B voit le plateau tourné de 180° : la case [x, y] est à l'écran en [11 - x, 11 - y].
+ *
+ * L'animation d'un tour dure à peine une seconde : sur un runner de CI chargé, elle pouvait finir
+ * avant que le test clique sur « Passer l'animation ». Les pages ont donc une horloge simulée
+ * (Playwright) ; celle du camp A est figée pendant la résolution des tours qui l'exigent.
  */
 test('combat classé : capacités, tirs, animation passée et abandon', async ({ browser }) => {
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [first, second] = await Promise.all(contexts.map((c) => c.newPage()));
   if (!first || !second) throw new Error('pages manquantes');
   const problems = [...watchProblems(first), ...watchProblems(second)];
+  // Avant toute navigation : le camp de chaque page n'est connu qu'après l'appariement.
+  for (const page of [first, second]) await page.clock.install();
 
   await register(first, uniqueName('dora'));
   await register(second, uniqueName('eli'));
@@ -43,6 +49,18 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
     await clickCell(page, x, y);
   }
   const log = (page: Page) => page.getByRole('region', { name: 'Journal de la partie' });
+  const skip = (page: Page) => page.getByRole('button', { name: 'Passer l’animation' });
+  /**
+   * Fige le temps de la page (minuteries et images) jusqu'à `clock.resume()` : l'animation du tour
+   * qui se résout ensuite reste à son début, aussi lent que soit le runner.
+   */
+  async function freeze(page: Page) {
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1000);
+  }
+  // Délai court pour ce qui doit se produire alors que le temps de la page est figé : si une
+  // hypothèse ne tient pas, l'échec arrive en quelques secondes plutôt qu'au bout du test.
+  const FROZEN = { timeout: 15_000 };
   const shot = (name: string) => test.info().outputPath(`${name}.png`);
   /** Échange de tirs entre les deux Assauts, avec une image prise pendant l'animation. */
   async function exchange(capture: string) {
@@ -51,10 +69,13 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
     await validate(a);
     await order(b, '1', 't', 8, 6);
     await expect(b.getByText('Ordre : Tirer en (9, 7)')).toBeVisible();
+    await freeze(a);
     await validate(b);
-    await expect(a.getByRole('button', { name: 'Passer l’animation' })).toBeVisible();
-    await a.waitForTimeout(300);
+    await expect(skip(a)).toBeVisible(FROZEN);
+    // 300 ms d'animation exactement : l'image montre toujours le même instant du tir.
+    await a.clock.runFor(300);
     await a.screenshot({ path: shot(capture) });
+    await a.clock.resume();
   }
   async function validate(page: Page) {
     await page.getByRole('button', { name: 'Valider les ordres' }).click();
@@ -71,10 +92,14 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   await expect(b.getByText('Ordre : Sprint jusqu’en (9, 11)')).toBeVisible();
   await order(b, '3', 'c', 10, 10);
   await expect(b.getByText('Ordre : Fumigène en (11, 11)')).toBeVisible();
+  await freeze(a);
   await validate(b);
 
-  // L'animation du tour 1 dure plus d'une seconde : le joueur A la passe.
-  await a.getByRole('button', { name: 'Passer l’animation' }).click();
+  // L'animation du tour 1 est figée à son début : le joueur A la passe.
+  await skip(a).click(FROZEN);
+  await expect(skip(a)).toBeHidden(FROZEN);
+  await expect(a.getByText('Tour 2 / 30')).toBeVisible(FROZEN);
+  await a.clock.resume();
   for (const page of [a, b]) await expect(page.getByText('Tour 2 / 30')).toBeVisible();
   await expect(log(a).getByText('Votre Éclaireur : révélation autour de (4, 6).')).toBeVisible();
   await expect(log(a).getByText(/umigène.* en \(2, 2\)\.$/)).toBeVisible();
