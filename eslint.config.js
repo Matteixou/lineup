@@ -112,6 +112,15 @@ export default tseslint.config(
     },
   },
   {
+    // Scripts Node de génération (icônes) : hors des projets TypeScript, sans vérification de types.
+    files: ['**/scripts/**/*.mjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: globals.node,
+      parserOptions: { projectService: false, project: null },
+    },
+  },
+  {
     // Front : règles des hooks React (compilateur React inclus) et session en mémoire seulement.
     files: ['apps/web/src/**/*.{ts,tsx}', 'apps/web/test/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat['recommended-latest']],

@@ -29,7 +29,6 @@ export function unitLabel(unitId: string | null, mySide: Side): string {
 }
 
 export const className = (cls: UnitClass): string => t(`unit.${cls}` as MessageKey);
-export const classLetter = (cls: UnitClass): string => t(`unit.letter.${cls}` as MessageKey);
 export const abilityName = (ability: AbilityKind): string =>
   t(`unit.ability.${ability}` as MessageKey);
 

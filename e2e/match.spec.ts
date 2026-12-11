@@ -20,6 +20,7 @@ test('deux joueurs terminent une partie, à la souris et au clavier', async ({ b
 
   await first.getByRole('button', { name: 'Partie non classée' }).click();
   await expect(first.getByText('Recherche d’un adversaire…')).toBeVisible();
+  await first.screenshot({ path: test.info().outputPath('file-attente.png') });
   await second.getByRole('button', { name: 'Partie non classée' }).click();
 
   for (const page of [first, second]) {
@@ -114,12 +115,14 @@ test('pages d’accueil accessibles et session gardée en mémoire seulement', a
   const problems = watchProblems(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('connexion.png') });
   const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
   const auth = await new AxeBuilder({ page }).withTags(tags).analyze();
   expect(auth.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
 
   const name = uniqueName('carol');
   await register(page, name);
+  await page.screenshot({ path: test.info().outputPath('accueil.png') });
   const lobby = await new AxeBuilder({ page }).withTags(tags).analyze();
   expect(lobby.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
 

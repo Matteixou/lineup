@@ -62,7 +62,7 @@ docs/
   regles.md     règles détaillées : tous les arbitrages que le cahier des charges laissait ouverts
   protocole.md  routes REST, événements WebSocket, déroulement d'une partie
   adr/          décisions d'architecture (serveur autoritaire, serveur, client)
-  design/       prompts de génération des visuels (Gemini)
+  design/       prompts de génération des visuels (Gemini), non utilisés depuis la refonte
 ```
 
 ## Le moteur en bref
@@ -97,3 +97,12 @@ const evenements = eventsFor(events, next, 'A');
 | F12, F14, F16 : animation, reprise, minuterie côté client                               | `apps/web/test/match-state.spec.ts`, `game-client.spec.ts`               |
 | J3 : partie complète dans deux navigateurs, clavier, CSP, accessibilité (axe)           | `e2e/match.spec.ts`                                                      |
 | J3 : combat classé à l’écran : capacités, tirs, animation passée, abandon, ELO          | `e2e/combat.spec.ts`                                                     |
+
+## Crédits
+
+- Icônes : [game-icons.net](https://game-icons.net) (Lorc, Delapouite et contributeurs),
+  licence [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.fr). Seules les icônes
+  utilisées sont extraites du paquet `@iconify-json/game-icons`, par
+  `apps/web/scripts/game-icons.mjs`.
+- Polices : Barlow, Barlow Condensed et IBM Plex Mono, licence SIL Open Font License,
+  auto-hébergées via Fontsource.

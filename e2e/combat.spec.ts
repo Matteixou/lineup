@@ -1,3 +1,4 @@
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { clickCell, register, uniqueName, watchProblems } from './helpers';
 
@@ -9,8 +10,9 @@ import { clickCell, register, uniqueName, watchProblems } from './helpers';
  * - tour 1 : l'Assaut A sprinte en [4, 7] et l'Éclaireur A révèle autour de [3, 5] ;
  *   l'Assaut B sprinte en [3, 1] et la Sentinelle B enfume la zone de coin [1, 1] ;
  * - tour 2 : l'Assaut A va en [3, 5], l'Assaut B en [3, 2] ;
- * - tour 3 : les deux Assauts se tirent dessus : 35 dégâts chacun (aucun n'est à couvert) ;
- * - tour 4 : le camp B abandonne.
+ * - tours 3 à 5 : les deux Assauts se tirent dessus : 35 dégâts par tir (aucun n'est à couvert),
+ *   donc 65, 30, puis 0 PV : ils sont mis hors de combat ensemble au tour 5 ;
+ * - tour 6 : le camp B abandonne.
  * Le camp B voit le plateau tourné de 180° : la case [x, y] est à l'écran en [11 - x, 11 - y].
  */
 test('combat classé : capacités, tirs, animation passée et abandon', async ({ browser }) => {
@@ -41,6 +43,19 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
     await clickCell(page, x, y);
   }
   const log = (page: Page) => page.getByRole('region', { name: 'Journal de la partie' });
+  const shot = (name: string) => test.info().outputPath(`${name}.png`);
+  /** Échange de tirs entre les deux Assauts, avec une image prise pendant l'animation. */
+  async function exchange(capture: string) {
+    await order(a, '1', 't', 3, 2);
+    await expect(a.getByText('Ordre : Tirer en (4, 3)')).toBeVisible();
+    await validate(a);
+    await order(b, '1', 't', 8, 6);
+    await expect(b.getByText('Ordre : Tirer en (9, 7)')).toBeVisible();
+    await validate(b);
+    await expect(a.getByRole('button', { name: 'Passer l’animation' })).toBeVisible();
+    await a.waitForTimeout(300);
+    await a.screenshot({ path: shot(capture) });
+  }
   async function validate(page: Page) {
     await page.getByRole('button', { name: 'Valider les ordres' }).click();
     await expect(page.getByRole('button', { name: 'Ordres validés' })).toBeDisabled();
@@ -76,25 +91,76 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   for (const page of [a, b]) await expect(page.getByText('Tour 3 / 30')).toBeVisible();
 
   // Tour 3 : échange de tirs.
-  await order(a, '1', 't', 3, 2);
-  await expect(a.getByText('Ordre : Tirer en (4, 3)')).toBeVisible();
-  await validate(a);
-  await order(b, '1', 't', 8, 6);
-  await expect(b.getByText('Ordre : Tirer en (9, 7)')).toBeVisible();
-  await validate(b);
+  await exchange('combat-tir-en-cours-a');
   for (const page of [a, b]) {
     await expect(page.getByText('Tour 4 / 30')).toBeVisible();
     await expect(log(page).getByText('Votre Assaut : −35 PV, reste 65.')).toBeVisible();
     await expect(log(page).getByText('Assaut ennemi : −35 PV, reste 65.')).toBeVisible();
     await expect(page.getByText('65 / 100 PV')).toBeVisible();
   }
-  await a.screenshot({ path: test.info().outputPath('combat-tour-4-a.png') });
-  await b.screenshot({ path: test.info().outputPath('combat-tour-4-b.png') });
+  await a.screenshot({ path: shot('combat-tour-4-a') });
+  await b.screenshot({ path: shot('combat-tour-4-b') });
 
-  // Tour 4 : le camp B abandonne, après une confirmation.
+  // Tours 4 et 5 : deux échanges de plus ; les deux Assauts tombent ensemble.
+  await exchange('combat-tour-4-tir-en-cours-a');
+  for (const page of [a, b]) await expect(page.getByText('Tour 5 / 30')).toBeVisible();
+  await exchange('combat-mort-en-cours-a');
+  for (const page of [a, b]) {
+    await expect(page.getByText('Tour 6 / 30')).toBeVisible();
+    await expect(log(page).getByText('Hors de combat : Votre Assaut.')).toBeVisible();
+    await expect(log(page).getByText('Hors de combat : Assaut ennemi.')).toBeVisible();
+    const units = page.getByRole('region', { name: 'Vos unités' });
+    await expect(units.getByText('Hors de combat', { exact: true })).toBeVisible();
+    await expect(units.getByRole('button', { name: 'Assaut' })).toBeDisabled();
+  }
+  await a.screenshot({ path: shot('combat-tour-6-a') });
+  await b.screenshot({ path: shot('combat-tour-6-b') });
+  // Écran d'ordinateur portable bas, puis écran étroit.
+  await a.setViewportSize({ width: 1366, height: 650 });
+  await a.screenshot({ path: shot('combat-tour-6-a-1366x650') });
+  // Sur cet écran bas, la colonne de droite tient à côté du plateau et la première ligne du
+  // journal (le dernier tour) reste lisible sans défiler.
+  const layout = await a.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+    const frame = box('.board-frame');
+    const side = box('.side-column');
+    const list = box('.log-turns');
+    const line = box('.log-turns > li:first-child ul > li:first-child');
+    if (!frame || !side || !list || !line) return null;
+    return { sideFits: side.bottom <= frame.bottom + 1, lineVisible: line.bottom <= list.bottom };
+  });
+  expect(layout).toEqual({ sideFits: true, lineVisible: true });
+  await b.setViewportSize({ width: 860, height: 1000 });
+  await b.screenshot({ path: shot('combat-tour-6-b-860'), fullPage: true });
+
+  // Écran de partie pendant la saisie des ordres : accessible aux deux tailles d'écran.
+  for (const page of [a, b]) {
+    const scan = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(scan.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
+  }
+
+  // Un ordre impossible s'affiche sur le plateau, sans bloquer les clics sur les cases dessous.
+  await a.locator('.board').focus();
+  await a.keyboard.press('2');
+  await a.keyboard.press('d');
+  await clickCell(a, 11, 0);
+  const toast = a.locator('.board-toast');
+  await expect(toast).toHaveText(/^Impossible ici : /);
+  const clickReachesBoard = await toast.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit instanceof HTMLCanvasElement;
+  });
+  expect(clickReachesBoard).toBe(true);
+  await a.screenshot({ path: shot('ordre-impossible-a') });
+
+  // Tour 6 : le camp B abandonne, après une confirmation.
   await b.getByRole('button', { name: 'Abandonner' }).click();
   const confirm = b.getByRole('dialog', { name: 'Abandonner la partie ?' });
   await expect(confirm).toBeVisible();
+  await b.screenshot({ path: shot('abandon-confirmation-b') });
   await confirm.getByRole('button', { name: 'Abandonner' }).click();
 
   await expect(a.getByRole('heading', { name: 'Victoire' })).toBeVisible();
@@ -104,6 +170,12 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   }
   await expect(a.getByText(/^ELO : \+\d+$/)).toBeVisible();
   await expect(b.getByText(/^ELO : [−-]\d+$/)).toBeVisible();
+  await a.screenshot({ path: shot('fin-victoire-a') });
+  await b.screenshot({ path: shot('fin-defaite-b') });
+  const axe = await new AxeBuilder({ page: a })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(axe.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
 
   // Retour à l'accueil : l'ELO affiché a bougé dans le bon sens.
   for (const [page, sign] of [

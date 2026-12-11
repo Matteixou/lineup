@@ -5,10 +5,13 @@ import {
   Container,
   Graphics,
   Rectangle,
+  Sprite,
   Text,
+  Texture,
   type FederatedPointerEvent,
 } from 'pixi.js';
 import {
+  UNIT_CLASSES,
   UNIT_STATS,
   sameCell,
   type Cell,
@@ -17,11 +20,30 @@ import {
   type Side,
   type UnitClass,
 } from '@lineup/engine';
+import type { GameIconName } from '../assets/game-icons';
 import type { Animation } from '../game/match-state';
 import type { BoardScene, OrderMark } from '../game/scene';
 import { buildTimeline, type Step } from '../game/timeline';
-import { classLetter, fromScreen, toScreen, unitClassOf, unitSideOf } from '../game/units';
-import { CELL, PALETTE } from './palette';
+import { fromScreen, toScreen, unitClassOf, unitSideOf } from '../game/units';
+import { t } from '../i18n';
+import { CELL, FONT_LABEL, FONT_MONO, PALETTE } from './palette';
+import {
+  arrowHead,
+  brackets,
+  contours,
+  cross,
+  dashed,
+  diamond,
+  frameBottom,
+  grain,
+  hatch,
+  hedge,
+  iconTexture,
+  outline,
+  reticle,
+  star,
+  unitFrame,
+} from './shapes';
 
 export interface BoardCallbacks {
   onCell: (cell: Cell) => void;
@@ -43,8 +65,8 @@ interface Token {
 interface TokenSprite {
   root: Container;
   body: Graphics;
+  icon: Sprite;
   hp: Graphics;
-  label: Text;
   drawnHp: number;
   drawnDown: boolean;
 }
@@ -59,6 +81,29 @@ const STEP_MS: Record<Step['kind'], number> = {
   captures: 450,
 };
 
+/** Silhouette (game-icons.net) dessinée dans le cadre de chaque classe. */
+const CLASS_ICON: Record<UnitClass, GameIconName> = {
+  assault: 'assault',
+  scout: 'scout',
+  sentinel: 'sentinel',
+};
+
+const ICON_SIZE = 23;
+const FLAG_SIZE = 30;
+
+/** Polices attendues avant le premier dessin : un texte dessiné avant garderait la police de repli. */
+async function fontsReady(): Promise<void> {
+  const fonts = globalThis.document.fonts as FontFaceSet | undefined;
+  if (!fonts) return;
+  const loads = Promise.all([
+    fonts.load(`700 12px ${FONT_LABEL}`),
+    fonts.load(`600 12px ${FONT_MONO}`),
+  ]).then(() => undefined);
+  await Promise.race([loads, new Promise((resolve) => setTimeout(resolve, 1500))]).catch(
+    () => undefined,
+  );
+}
+
 interface Playing {
   map: GameMap;
   side: Side;
@@ -71,34 +116,42 @@ interface Playing {
 }
 
 /**
- * Rendu WebGL du plateau (PixiJS 8). Il ne connaît ni le réseau ni les règles : il dessine la
- * scène calculée par `buildScene` et joue l'animation d'un tour à partir des événements filtrés.
+ * Rendu WebGL du plateau (PixiJS 8), dessiné comme une carte d'état-major. Il ne connaît ni le
+ * réseau ni les règles : il dessine la scène calculée par `buildScene` et joue l'animation d'un
+ * tour à partir des événements filtrés.
  */
 export class BoardRenderer {
   private readonly terrain = new Graphics();
+  private readonly zones = new Graphics();
+  private readonly zoneMarks = new Container();
   private readonly fog = new Graphics();
   private readonly effects = new Graphics();
   private readonly overlay = new Graphics();
+  private readonly selection = new Graphics();
   private readonly fx = new Graphics();
   private readonly fxText = new Container();
   private readonly tokens = new Container();
   private readonly sprites = new Map<string, TokenSprite>();
-  private readonly zoneLabels = new Container();
   private scene: BoardScene | null = null;
   private terrainKey = '';
+  private zonesKey = '';
   private playing: Playing | null = null;
 
   private constructor(
     private readonly app: Application,
+    private readonly icons: Record<UnitClass, Texture>,
+    private readonly flag: Texture,
     private readonly callbacks: BoardCallbacks,
   ) {
     const stage = app.stage;
     stage.addChild(
       this.terrain,
-      this.zoneLabels,
+      this.zones,
+      this.zoneMarks,
       this.effects,
       this.fog,
       this.overlay,
+      this.selection,
       this.tokens,
       this.fx,
       this.fxText,
@@ -124,31 +177,44 @@ export class BoardRenderer {
     size: number,
     callbacks: BoardCallbacks,
   ): Promise<BoardRenderer> {
+    const resolution = Math.min(2, globalThis.devicePixelRatio || 1);
     const app = new Application();
-    await app.init({
-      width: size * CELL,
-      height: size * CELL,
-      background: PALETTE.background,
-      antialias: true,
-      resolution: Math.min(2, globalThis.devicePixelRatio || 1),
-      autoDensity: true,
-      preference: 'webgl',
-    });
+    await Promise.all([
+      app.init({
+        width: size * CELL,
+        height: size * CELL,
+        background: PALETTE.paper,
+        antialias: true,
+        resolution,
+        autoDensity: true,
+        preference: 'webgl',
+      }),
+      fontsReady(),
+    ]);
     app.stage.hitArea = new Rectangle(0, 0, size * CELL, size * CELL);
     app.canvas.setAttribute('aria-hidden', 'true');
     host.appendChild(app.canvas);
-    return new BoardRenderer(app, callbacks);
+    const icons = Object.fromEntries(
+      UNIT_CLASSES.map((cls) => [cls, iconTexture(CLASS_ICON[cls], ICON_SIZE, resolution)]),
+    ) as Record<UnitClass, Texture>;
+    const flag = iconTexture('objective', FLAG_SIZE, resolution);
+    return new BoardRenderer(app, icons, flag, callbacks);
   }
 
   destroy(): void {
     this.playing = null;
     this.app.destroy({ removeView: true }, { children: true });
+    for (const texture of [...Object.values(this.icons), this.flag]) {
+      // Sans contexte 2D, `iconTexture` rend la texture blanche partagée : elle ne se détruit pas.
+      if (texture !== Texture.WHITE) texture.destroy(true);
+    }
   }
 
   /** Dessine la scène. Pendant une animation, seuls le terrain et le brouillard suivent. */
   render(scene: BoardScene): void {
     this.scene = scene;
-    this.drawTerrain(scene.map, scene.side, scene.view);
+    this.drawTerrain(scene.map, scene.side);
+    this.drawZones(scene.map, scene.side, scene.view);
     this.drawFog(scene.map, scene.side, scene.view);
     this.drawEffects(scene.map, scene.side, scene.view);
     if (this.playing) return;
@@ -160,6 +226,7 @@ export class BoardRenderer {
   play(animation: Animation, map: GameMap, side: Side, onDone: () => void): void {
     const steps = buildTimeline(animation.events);
     this.overlay.clear();
+    this.selection.clear();
     this.playing = {
       map,
       side,
@@ -194,107 +261,124 @@ export class BoardRenderer {
     return fromScreen(scene.map, scene.side, [sx, sy]);
   }
 
-  // --- Terrain, brouillard, effets -------------------------------------------------------------
+  // --- Terrain, zones, brouillard, effets ------------------------------------------------------
 
-  private drawTerrain(map: GameMap, side: Side, view: PlayerView): void {
-    const control = view.objectives.map((o) => o.controlledBy ?? '-').join('');
-    const key = `${map.id}:${map.version}:${side}:${control}`;
+  /** Fond de carte : papier, relief, quadrillage, bâtiments et haies. Ne change jamais en partie. */
+  private drawTerrain(map: GameMap, side: Side): void {
+    const key = `${map.id}:${map.version}:${side}`;
     if (key === this.terrainKey) return;
     this.terrainKey = key;
     const g = this.terrain;
     g.clear();
-    g.rect(0, 0, map.width * CELL, map.height * CELL).fill(PALETTE.floor);
+    const width = map.width * CELL;
+    const height = map.height * CELL;
+
+    g.rect(0, 0, width, height).fill(PALETTE.paper);
+    grain(g, width, height, map.id);
+    // Relief : courbes ordinaires fines, courbes maîtresses (une sur cinq) plus épaisses.
+    contours(g, width, height, map.id, false);
+    g.stroke({ width: 0.9, color: PALETTE.contour, alpha: 0.4 });
+    contours(g, width, height, map.id, true);
+    g.stroke({ width: 1.6, color: PALETTE.contour, alpha: 0.5 });
+
+    // Quadrillage de la carte, à l'encre pâle.
+    for (let i = 1; i < map.width; i++) g.moveTo(i * CELL, 0).lineTo(i * CELL, height);
+    for (let i = 1; i < map.height; i++) g.moveTo(0, i * CELL).lineTo(width, i * CELL);
+    g.stroke({ width: 1, color: PALETTE.ink, alpha: 0.2 });
+
+    const buildings: Cell[] = [];
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
-        const [px, py] = topLeft(map, side, [x, y]);
         const tile = map.tiles[y]?.[x];
-        if (tile === '#') {
-          g.rect(px + 2, py + 2, CELL - 2, CELL - 2).fill(PALETTE.wallShadow);
-          g.rect(px, py, CELL - 2, CELL - 2).fill(PALETTE.wall);
-          g.rect(px, py, CELL - 2, 3).fill(PALETTE.wallLight);
-          g.rect(px, py, 3, CELL - 2).fill(PALETTE.wallLight);
-        } else if (tile === '+') {
-          g.roundRect(px + 7, py + 10, CELL - 14, CELL - 20, 6).fill(PALETTE.cover);
-          g.rect(px + 10, py + CELL / 2 - 1, CELL - 20, 2).fill(PALETTE.coverLine);
-        }
+        const screen = toScreen(map, side, [x, y]);
+        if (tile === '#') buildings.push(screen);
+        else if (tile === '+') hedge(g, screen[0] * CELL, screen[1] * CELL);
       }
     }
-    // Quadrillage discret.
-    for (let i = 0; i <= map.width; i++) {
-      g.moveTo(i * CELL, 0).lineTo(i * CELL, map.height * CELL);
-    }
-    for (let i = 0; i <= map.height; i++) {
-      g.moveTo(0, i * CELL).lineTo(map.width * CELL, i * CELL);
-    }
-    g.stroke({ width: 1, color: PALETTE.grid, alpha: 0.9 });
+    // Bâtiments : aplat gris, hachures serrées, un seul contour pour un bloc de cases voisines.
+    for (const [sx, sy] of buildings) g.rect(sx * CELL, sy * CELL, CELL, CELL);
+    g.fill(PALETTE.building);
+    for (const [sx, sy] of buildings) hatch(g, sx * CELL, sy * CELL, CELL, CELL, 5);
+    g.stroke({ width: 1, color: PALETTE.ink, alpha: 0.55 });
+    outline(g, buildings, 1);
+    g.stroke({ width: 2, color: PALETTE.ink });
 
-    this.zoneLabels.removeChildren().forEach((c) => {
-      c.destroy();
+    // Filet du bord de carte.
+    g.rect(1, 1, width - 2, height - 2).stroke({ width: 2, color: PALETTE.ink, alpha: 0.85 });
+  }
+
+  /** Zones d'objectif : double filet, hachures et drapeau, à la couleur du camp qui la tient. */
+  private drawZones(map: GameMap, side: Side, view: PlayerView): void {
+    const control = view.objectives.map((o) => o.controlledBy ?? '-').join('');
+    const key = `${map.id}:${side}:${control}`;
+    if (key === this.zonesKey) return;
+    this.zonesKey = key;
+    const g = this.zones;
+    g.clear();
+    this.zoneMarks.removeChildren().forEach((c) => {
+      c.destroy({ children: true });
     });
     for (const zone of view.objectives) {
-      for (const cell of zone.cells) {
-        const [px, py] = topLeft(map, side, cell);
-        g.rect(px + 1, py + 1, CELL - 2, CELL - 2).fill({ color: PALETTE.objective, alpha: 0.13 });
-        g.rect(px + 3, py + 3, CELL - 6, CELL - 6).stroke({
-          width: 2,
-          color: PALETTE.objective,
-          alpha: 0.75,
-        });
+      const screen = zone.cells.map((c) => toScreen(map, side, c));
+      const owner = zone.controlledBy;
+      const mine = owner === null ? null : owner === side;
+      const ink = mine === null ? PALETTE.objective : mine ? PALETTE.mineInk : PALETTE.enemyInk;
+      const tint = mine === null ? PALETTE.objective : mine ? PALETTE.mine : PALETTE.enemy;
+      for (const [sx, sy] of screen) {
+        g.rect(sx * CELL, sy * CELL, CELL, CELL).fill({ color: tint, alpha: 0.14 });
       }
+      for (const [sx, sy] of screen) hatch(g, sx * CELL, sy * CELL, CELL, CELL, 9);
+      g.stroke({ width: 1, color: ink, alpha: 0.28 });
+      outline(g, screen, 2);
+      g.stroke({ width: 2.5, color: ink });
+      outline(g, screen, 6);
+      g.stroke({ width: 1, color: ink, alpha: 0.7 });
+
       const [lx, ly] = zoneCorner(map, side, zone.cells);
-      const label = new Text({
-        text: zone.id,
-        style: {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: 13,
-          fontWeight: '700',
-          fill: PALETTE.objective,
-        },
-      });
-      label.position.set(lx + 6, ly + 4);
-      this.zoneLabels.addChild(label);
-      if (zone.controlledBy) {
-        const mine = zone.controlledBy === side;
-        const cx = lx + CELL * 2 - 14;
-        const cy = ly + 14;
-        const color = mine ? PALETTE.mine : PALETTE.enemy;
-        if (mine) g.circle(cx, cy, 7).fill(color).stroke({ width: 2, color: PALETTE.ink });
-        else diamond(g, cx, cy, 8).fill(color).stroke({ width: 2, color: PALETTE.ink });
-      }
+      const mark = new Sprite(this.flag);
+      mark.anchor.set(0.5);
+      mark.width = FLAG_SIZE;
+      mark.height = FLAG_SIZE;
+      mark.tint = ink;
+      mark.alpha = 0.5;
+      mark.position.set(lx + CELL, ly + CELL);
+      this.zoneMarks.addChild(mark, zoneStamp(zone.id, mine, ink, lx, ly));
     }
   }
 
+  /** Hors de vue : voile d'encre hachuré, et un filet autour du champ de vision. */
   private drawFog(map: GameMap, side: Side, view: PlayerView): void {
     const g = this.fog;
     g.clear();
     const visible = new Set(view.visibleCells.map((c) => c[1] * map.width + c[0]));
+    const hidden: Cell[] = [];
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
-        if (visible.has(y * map.width + x)) continue;
-        const [px, py] = topLeft(map, side, [x, y]);
-        g.rect(px, py, CELL, CELL);
+        if (!visible.has(y * map.width + x)) hidden.push(toScreen(map, side, [x, y]));
       }
     }
-    g.fill({ color: PALETTE.fog, alpha: 0.58 });
+    for (const [sx, sy] of hidden) g.rect(sx * CELL, sy * CELL, CELL, CELL);
+    g.fill({ color: PALETTE.ink, alpha: 0.2 });
+    for (const [sx, sy] of hidden) hatch(g, sx * CELL, sy * CELL, CELL, CELL, 7);
+    g.stroke({ width: 1, color: PALETTE.ink, alpha: 0.3 });
+    const seen = view.visibleCells.map((c) => toScreen(map, side, c));
+    outline(g, seen);
+    g.stroke({ width: 1.5, color: PALETTE.ink, alpha: 0.7 });
   }
 
   private drawEffects(map: GameMap, side: Side, view: PlayerView): void {
     const g = this.effects;
     g.clear();
     for (const effect of view.effects) {
-      for (const cell of effect.cells) {
-        const [px, py] = topLeft(map, side, cell);
-        if (effect.kind === 'smoke') {
-          g.rect(px, py, CELL, CELL).fill({ color: PALETTE.smoke, alpha: 0.35 });
-          g.circle(px + 16, py + 18, 11).fill({ color: PALETTE.smoke, alpha: 0.45 });
-          g.circle(px + 31, py + 28, 13).fill({ color: PALETTE.smoke, alpha: 0.45 });
-        } else {
-          g.rect(px + 4, py + 4, CELL - 8, CELL - 8).stroke({
-            width: 2,
-            color: PALETTE.reveal,
-            alpha: 0.8,
-          });
+      const screen = effect.cells.map((c) => toScreen(map, side, c));
+      if (effect.kind === 'smoke') {
+        for (const [sx, sy] of screen) smokeCell(g, sx * CELL, sy * CELL, 1);
+      } else {
+        for (const [sx, sy] of screen) {
+          g.rect(sx * CELL, sy * CELL, CELL, CELL).fill({ color: PALETTE.reveal, alpha: 0.1 });
         }
+        dashedOutline(g, screen, 3);
+        g.stroke({ width: 2, color: PALETTE.reveal });
       }
     }
   }
@@ -309,79 +393,85 @@ export class BoardRenderer {
       const [cx, cy] = center(map, side, cell);
       if (scene.mode === 'move') {
         g.rect(cx - CELL / 2 + 1, cy - CELL / 2 + 1, CELL - 2, CELL - 2).fill({
-          color: PALETTE.light,
-          alpha: 0.07,
+          color: PALETTE.mine,
+          alpha: 0.16,
         });
-        g.circle(cx, cy, 4).fill({ color: PALETTE.light, alpha: 0.55 });
+        g.circle(cx, cy, 3).fill({ color: PALETTE.mineInk, alpha: 0.75 });
       } else if (scene.mode === 'shoot') {
-        g.circle(cx, cy, 13).stroke({ width: 2, color: PALETTE.light, alpha: 0.45 });
+        g.circle(cx, cy, 10).stroke({ width: 1.5, color: PALETTE.shot, alpha: 0.7 });
       } else {
-        g.rect(cx - 17, cy - 17, 34, 34).stroke({ width: 2, color: PALETTE.light, alpha: 0.4 });
+        g.rect(cx - 15, cy - 15, 30, 30).stroke({ width: 1.5, color: PALETTE.ink, alpha: 0.55 });
       }
     }
-    for (const mark of scene.orders) this.drawMark(g, map, side, mark, 0.95);
+    for (const mark of scene.orders) this.drawMark(g, map, side, mark, 1);
     const preview = scene.preview;
     if (preview) {
       if (preview.mark) this.drawMark(g, map, side, preview.mark, 0.5);
       else if (scene.editable) {
         const [cx, cy] = center(map, side, preview.cell);
-        g.moveTo(cx - 8, cy - 8)
-          .lineTo(cx + 8, cy + 8)
-          .moveTo(cx + 8, cy - 8)
-          .lineTo(cx - 8, cy + 8);
-        g.stroke({ width: 3, color: PALETTE.light, alpha: 0.55 });
+        cross(g, cx, cy, 7).stroke({ width: 3, color: PALETTE.cursor, cap: 'round' });
       }
     }
     if (scene.cursor) {
       const [px, py] = topLeft(map, side, scene.cursor);
-      g.rect(px + 1.5, py + 1.5, CELL - 3, CELL - 3).stroke({ width: 3, color: PALETTE.light });
+      brackets(g, px, py);
+      g.stroke({ width: 3, color: PALETTE.cursor, cap: 'square', join: 'miter' });
     }
   }
 
   private drawMark(g: Graphics, map: GameMap, side: Side, mark: OrderMark, alpha: number): void {
     const [fx, fy] = center(map, side, mark.from);
     if (mark.kind === 'move' || mark.kind === 'sprint') {
-      g.moveTo(fx, fy);
-      for (const cell of mark.path) {
-        const [x, y] = center(map, side, cell);
-        g.lineTo(x, y);
+      const points = [[fx, fy] as const, ...mark.path.map((c) => center(map, side, c))];
+      if (points.length < 2) return;
+      const width = mark.kind === 'sprint' ? 4.5 : 3;
+      const last = points[points.length - 1] as readonly [number, number];
+      const prev = points[points.length - 2] as readonly [number, number];
+      const angle = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
+      // Flèche de manœuvre : le trait s'arrête sous la pointe, liseré de papier dessous.
+      const tip: [number, number] = [last[0] - Math.cos(angle) * 6, last[1] - Math.sin(angle) * 6];
+      const line = [...points.slice(0, -1), tip];
+      for (const [stroke, color, a] of [
+        [width + 4, PALETTE.paper, alpha * 0.85],
+        [width, PALETTE.mineInk, alpha],
+      ] as const) {
+        g.moveTo(fx, fy);
+        for (const [x, y] of line.slice(1)) g.lineTo(x, y);
+        g.stroke({ width: stroke, color, alpha: a, cap: 'round', join: 'round' });
       }
-      g.stroke({ width: mark.kind === 'sprint' ? 5 : 3, color: PALETTE.mine, alpha });
-      const end = mark.path[mark.path.length - 1];
-      if (end) {
-        const [ex, ey] = center(map, side, end);
-        g.circle(ex, ey, 9).stroke({ width: 3, color: PALETTE.mine, alpha });
+      arrowHead(g, tip[0] + Math.cos(angle) * 6, tip[1] + Math.sin(angle) * 6, angle, 15)
+        .fill({ color: PALETTE.mineInk, alpha })
+        .stroke({ width: 1.5, color: PALETTE.paper, alpha: alpha * 0.85 });
+      if (mark.kind === 'sprint') {
+        const bx = tip[0] - Math.cos(angle) * 9;
+        const by = tip[1] - Math.sin(angle) * 9;
+        arrowHead(g, bx, by, angle, 12)
+          .fill({ color: PALETTE.mineInk, alpha })
+          .stroke({ width: 1.5, color: PALETTE.paper, alpha: alpha * 0.85 });
       }
       return;
     }
     if (!mark.target) return;
     const [tx, ty] = center(map, side, mark.target);
     if (mark.kind === 'shoot') {
-      g.moveTo(fx, fy)
-        .lineTo(tx, ty)
-        .stroke({ width: 2, color: PALETTE.light, alpha: alpha * 0.8 });
-      g.circle(tx, ty, 12).stroke({ width: 2, color: PALETTE.light, alpha });
-      g.moveTo(tx - 17, ty)
-        .lineTo(tx - 7, ty)
-        .moveTo(tx + 7, ty)
-        .lineTo(tx + 17, ty);
-      g.moveTo(tx, ty - 17)
-        .lineTo(tx, ty - 7)
-        .moveTo(tx, ty + 7)
-        .lineTo(tx, ty + 17);
-      g.stroke({ width: 2, color: PALETTE.light, alpha });
+      dashed(g, fx, fy, tx, ty, 7, 4);
+      g.stroke({ width: 2.2, color: PALETTE.shot, alpha, cap: 'butt' });
+      reticle(g, tx, ty, 12);
+      g.stroke({ width: 2, color: PALETTE.shot, alpha });
       return;
     }
-    const color = mark.kind === 'reveal' ? PALETTE.reveal : PALETTE.smoke;
-    g.moveTo(fx, fy)
-      .lineTo(tx, ty)
-      .stroke({ width: 2, color, alpha: alpha * 0.7 });
-    for (const cell of mark.area) {
-      const [px, py] = topLeft(map, side, cell);
-      g.rect(px + 2, py + 2, CELL - 4, CELL - 4)
-        .fill({ color, alpha: alpha * 0.18 })
-        .stroke({ width: 2, color, alpha });
+    const color = mark.kind === 'reveal' ? PALETTE.reveal : PALETTE.ink;
+    dashed(g, fx, fy, tx, ty, 5, 4);
+    g.stroke({ width: 1.8, color, alpha: alpha * 0.8 });
+    const area = mark.area.map((c) => toScreen(map, side, c));
+    for (const [sx, sy] of area) {
+      g.rect(sx * CELL, sy * CELL, CELL, CELL).fill({
+        color: mark.kind === 'reveal' ? PALETTE.reveal : PALETTE.smoke,
+        alpha: alpha * (mark.kind === 'reveal' ? 0.14 : 0.6),
+      });
     }
+    dashedOutline(g, area, 3);
+    g.stroke({ width: 2, color, alpha });
   }
 
   // --- Unités ----------------------------------------------------------------------------------
@@ -404,42 +494,49 @@ export class BoardRenderer {
         drawHp(sprite.hp, token);
         sprite.drawnHp = token.hp;
         sprite.drawnDown = token.down;
-        sprite.body.tint = token.down ? 0x777777 : 0xffffff;
+        sprite.body.tint = token.down ? PALETTE.down : 0xffffff;
+        sprite.icon.alpha = token.down ? 0.45 : 1;
       }
       sprite.root.position.set(token.x, token.y);
       sprite.root.alpha = token.alpha;
-      sprite.root.scale.set(token.id === selected ? 1.1 : 1);
     }
     this.drawSelection(tokens, selected);
-  }
-
-  private drawSelection(tokens: Map<string, Token>, selected: string | null): void {
-    const token = selected ? tokens.get(selected) : undefined;
-    if (!token || this.playing) return;
-    this.overlay.circle(token.x, token.y, 22).stroke({ width: 3, color: PALETTE.light });
   }
 
   private createSprite(token: Token): TokenSprite {
     const root = new Container();
     const body = new Graphics();
-    const color = token.mine ? PALETTE.mine : PALETTE.enemy;
-    if (token.mine) body.circle(0, 0, 16).fill(color).stroke({ width: 2, color: PALETTE.ink });
-    else diamond(body, 0, 0, 19).fill(color).stroke({ width: 2, color: PALETTE.ink });
-    const label = new Text({
-      text: classLetter(token.cls),
-      style: {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: 16,
-        fontWeight: '800',
-        fill: PALETTE.ink,
-      },
-    });
-    label.anchor.set(0.5);
-    label.position.set(0, 1);
+    unitFrame(body, token.mine);
+    const icon = new Sprite(this.icons[token.cls]);
+    icon.anchor.set(0.5);
+    icon.width = ICON_SIZE;
+    icon.height = ICON_SIZE;
+    icon.tint = PALETTE.ink;
     const hp = new Graphics();
-    root.addChild(body, label, hp);
+    root.addChild(body, icon, hp);
     drawHp(hp, token);
-    return { root, body, hp, label, drawnHp: token.hp, drawnDown: token.down };
+    return { root, body, icon, hp, drawnHp: token.hp, drawnDown: token.down };
+  }
+
+  /** Unité choisie : cadre bleu autour de sa case, et marques d'alignement sur les bords. */
+  private drawSelection(tokens: Map<string, Token>, selected: string | null): void {
+    const g = this.selection;
+    g.clear();
+    const token = selected ? tokens.get(selected) : undefined;
+    if (!token || this.playing) return;
+    const h = CELL / 2 - 2;
+    g.rect(token.x - h, token.y - h, h * 2, h * 2)
+      .fill({ color: PALETTE.mine, alpha: 0.18 })
+      .stroke({ width: 2.5, color: PALETTE.mineInk });
+    g.moveTo(token.x, token.y - h - 5)
+      .lineTo(token.x, token.y - h + 3)
+      .moveTo(token.x, token.y + h - 3)
+      .lineTo(token.x, token.y + h + 5)
+      .moveTo(token.x - h - 5, token.y)
+      .lineTo(token.x - h + 3, token.y)
+      .moveTo(token.x + h - 3, token.y)
+      .lineTo(token.x + h + 5, token.y)
+      .stroke({ width: 2, color: PALETTE.mineInk });
   }
 
   // --- Animation -------------------------------------------------------------------------------
@@ -494,15 +591,22 @@ export class BoardRenderer {
             e.ability === 'reveal'
               ? PALETTE.reveal
               : e.ability === 'smoke'
-                ? PALETTE.smoke
-                : PALETTE.light;
-          for (const cell of e.cells) {
-            const [px, py] = topLeft(map, side, cell);
-            g.rect(px + 2, py + 2, CELL - 4, CELL - 4).fill({ color, alpha: 0.45 * t });
+                ? PALETTE.ink
+                : e.side === side
+                  ? PALETTE.mineInk
+                  : PALETTE.enemyInk;
+          const area = e.cells.map((c) => toScreen(map, side, c));
+          if (e.ability === 'smoke') {
+            for (const [sx, sy] of area) smokeCell(g, sx * CELL, sy * CELL, t);
+          } else {
+            for (const [sx, sy] of area) {
+              g.rect(sx * CELL, sy * CELL, CELL, CELL).fill({ color, alpha: 0.22 * t });
+            }
           }
           if (e.from) {
             const [cx, cy] = center(map, side, e.from);
-            g.circle(cx, cy, 14 + 18 * t).stroke({ width: 3, color, alpha: 1 - t });
+            g.circle(cx, cy, 16 + 22 * t).stroke({ width: 2.5, color, alpha: 1 - t });
+            g.circle(cx, cy, 16 + 10 * t).stroke({ width: 1.5, color, alpha: (1 - t) * 0.6 });
           }
         }
         break;
@@ -510,23 +614,46 @@ export class BoardRenderer {
         for (const e of step.events) {
           if (e.type === 'blocked') {
             const [cx, cy] = center(map, side, e.at);
-            g.moveTo(cx - 10, cy - 10)
-              .lineTo(cx + 10, cy + 10)
-              .moveTo(cx + 10, cy - 10)
-              .lineTo(cx - 10, cy + 10);
-            g.stroke({ width: 3, color: PALETTE.light, alpha: 1 - t * 0.5 });
+            cross(g, cx, cy, 9).stroke({
+              width: 3,
+              color: PALETTE.ink,
+              alpha: 1 - t * 0.5,
+              cap: 'round',
+            });
             continue;
           }
           const [ax, ay] = center(map, side, e.from);
           const [bx, by] = center(map, side, e.target);
-          const head = Math.min(1, t * 1.4);
-          g.moveTo(ax, ay)
+          // Éclat au départ, traçante, puis impact (éclats) ou tir manqué (poussière).
+          if (t < 0.35) {
+            const flash = 1 - t / 0.35;
+            star(g, ax, ay, 10 + 10 * flash)
+              .fill({ color: PALETTE.muzzle, alpha: flash })
+              .stroke({ width: 1.2, color: PALETTE.ink, alpha: flash * 0.8 });
+          }
+          const head = Math.min(1, t * 1.5);
+          const tail = Math.max(0, t * 1.5 - 0.45);
+          g.moveTo(ax + (bx - ax) * tail, ay + (by - ay) * tail)
             .lineTo(ax + (bx - ax) * head, ay + (by - ay) * head)
-            .stroke({ width: 2, color: PALETTE.light, alpha: 0.85 });
-          if (t > 0.7) {
-            const burst = (t - 0.7) / 0.3;
-            const color = e.hit === false ? PALETTE.smoke : PALETTE.objective;
-            g.circle(bx, by, 6 + 12 * burst).fill({ color, alpha: 0.8 * (1 - burst) });
+            .stroke({ width: 3, color: PALETTE.shot, alpha: 0.95, cap: 'round' });
+          if (t > 0.62) {
+            const burst = (t - 0.62) / 0.38;
+            if (e.hit === false) {
+              g.circle(bx, by, 6 + 12 * burst)
+                .fill({ color: PALETTE.smoke, alpha: 0.8 * (1 - burst) })
+                .stroke({ width: 1, color: PALETTE.ink, alpha: 0.5 * (1 - burst) });
+            } else {
+              for (let k = 0; k < 8; k++) {
+                const angle = (k / 8) * Math.PI * 2 + 0.3;
+                const r1 = 8 + 10 * burst;
+                const r2 = r1 + 7;
+                g.moveTo(bx + Math.cos(angle) * r1, by + Math.sin(angle) * r1).lineTo(
+                  bx + Math.cos(angle) * r2,
+                  by + Math.sin(angle) * r2,
+                );
+              }
+              g.stroke({ width: 2.2, color: PALETTE.shot, alpha: 1 - burst, cap: 'round' });
+            }
           }
         }
         break;
@@ -536,43 +663,45 @@ export class BoardRenderer {
             const text = new Text({
               text: `−${e.amount}`,
               style: {
-                fontFamily: 'system-ui, sans-serif',
-                fontSize: 18,
-                fontWeight: '800',
-                fill: PALETTE.light,
-                stroke: { color: PALETTE.ink, width: 4 },
+                fontFamily: FONT_MONO,
+                fontSize: 17,
+                fontWeight: '600',
+                fill: PALETTE.shot,
+                stroke: { color: PALETTE.paper, width: 4, join: 'round' },
               },
             });
             text.anchor.set(0.5);
             const [cx, cy] = center(map, side, e.at);
-            text.position.set(cx, cy - 20);
+            text.position.set(cx, cy - 24);
             this.fxText.addChild(text);
           }
         }
         for (const text of this.fxText.children) {
-          text.alpha = 1 - t * 0.6;
-          text.y -= 0.4;
+          text.alpha = 1 - t * 0.5;
+          text.y -= 0.5;
         }
         break;
       case 'deaths':
         for (const e of step.events) {
           if (!e.at) continue;
           const [cx, cy] = center(map, side, e.at);
-          g.moveTo(cx - 14, cy - 14)
-            .lineTo(cx + 14, cy + 14)
-            .moveTo(cx + 14, cy - 14)
-            .lineTo(cx - 14, cy + 14);
-          g.stroke({ width: 4, color: PALETTE.light, alpha: t });
+          g.circle(cx, cy, 18 + 10 * t).stroke({ width: 2.5, color: PALETTE.shot, alpha: 1 - t });
+          cross(g, cx, cy, 15).stroke({ width: 3.5, color: PALETTE.ink, alpha: t, cap: 'square' });
         }
         break;
       case 'captures':
         for (const e of step.events) {
           const zone = this.scene?.view.objectives.find((o) => o.id === e.zone);
-          const color = e.side === side ? PALETTE.mine : PALETTE.enemy;
-          for (const cell of zone?.cells ?? []) {
-            const [px, py] = topLeft(map, side, cell);
-            g.rect(px + 2, py + 2, CELL - 4, CELL - 4).fill({ color, alpha: 0.5 * (1 - t) });
+          const mine = e.side === side;
+          const area = (zone?.cells ?? []).map((c) => toScreen(map, side, c));
+          for (const [sx, sy] of area) {
+            g.rect(sx * CELL, sy * CELL, CELL, CELL).fill({
+              color: mine ? PALETTE.mine : PALETTE.enemy,
+              alpha: 0.45 * (1 - t),
+            });
           }
+          outline(g, area, -4 * t);
+          g.stroke({ width: 3, color: mine ? PALETTE.mineInk : PALETTE.enemyInk, alpha: 1 - t });
         }
         break;
       case 'moves':
@@ -605,17 +734,98 @@ function zoneCorner(map: GameMap, side: Side, cells: readonly Cell[]): [number, 
   return [x, y];
 }
 
-function diamond(g: Graphics, cx: number, cy: number, r: number): Graphics {
-  return g.poly([cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy]);
+/** Contour en tirets d'un ensemble de cases (zones de compétence). */
+function dashedOutline(
+  g: Graphics,
+  cells: readonly (readonly [number, number])[],
+  inset: number,
+): void {
+  const keys = new Set(cells.map(([x, y]) => `${x},${y}`));
+  const has = (x: number, y: number) => keys.has(`${x},${y}`);
+  for (const [x, y] of cells) {
+    const l = x * CELL + inset;
+    const r = (x + 1) * CELL - inset;
+    const t = y * CELL + inset;
+    const b = (y + 1) * CELL - inset;
+    const left = has(x - 1, y) ? x * CELL : l;
+    const right = has(x + 1, y) ? (x + 1) * CELL : r;
+    const top = has(x, y - 1) ? y * CELL : t;
+    const bottom = has(x, y + 1) ? (y + 1) * CELL : b;
+    if (!has(x, y - 1)) dashed(g, left, t, right, t, 6, 4);
+    if (!has(x, y + 1)) dashed(g, left, b, right, b, 6, 4);
+    if (!has(x - 1, y)) dashed(g, l, top, l, bottom, 6, 4);
+    if (!has(x + 1, y)) dashed(g, r, top, r, bottom, 6, 4);
+  }
 }
 
+/**
+ * Tampon « OBJ A » posé dans le coin de la zone. Le camp qui la tient y figure par sa forme
+ * (rectangle ou losange), dans le tampon : on ne la confond pas avec une unité.
+ */
+function zoneStamp(id: string, mine: boolean | null, ink: number, x: number, y: number) {
+  const stamp = new Container();
+  const label = new Text({
+    text: t('board.zone.stamp', { id }),
+    style: {
+      fontFamily: FONT_LABEL,
+      fontSize: 13,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      fill: ink,
+    },
+  });
+  label.position.set(5, 0.5);
+  const width = Math.ceil(label.width) + 10 + (mine === null ? 0 : 14);
+  const bg = new Graphics();
+  bg.rect(0, 0, width, 17).fill(PALETTE.paper).stroke({ width: 1.5, color: ink });
+  if (mine !== null) {
+    const mx = width - 10;
+    if (mine) {
+      bg.rect(mx - 5, 4.5, 10, 7)
+        .fill(PALETTE.mine)
+        .stroke({ width: 1.2, color: PALETTE.ink });
+    } else {
+      diamond(bg, mx, 8, 5).fill(PALETTE.enemy).stroke({ width: 1.2, color: PALETTE.ink });
+    }
+  }
+  stamp.addChild(bg, label);
+  stamp.position.set(x + 9, y + 9);
+  return stamp;
+}
+
+/** Nuage de fumée sur une case, à l'opacité `t` (0 à 1) : bouffées grises cernées d'encre. */
+function smokeCell(g: Graphics, px: number, py: number, t: number): void {
+  g.rect(px, py, CELL, CELL).fill({ color: PALETTE.smoke, alpha: 0.45 * t });
+  const puffs: [number, number, number][] = [
+    [14, 16, 9],
+    [31, 14, 8],
+    [24, 27, 11],
+    [12, 34, 7],
+    [36, 33, 8],
+  ];
+  for (const [dx, dy, r] of puffs) {
+    g.circle(px + dx, py + dy, r)
+      .fill({ color: PALETTE.smoke, alpha: 0.9 * t })
+      .stroke({ width: 1, color: PALETTE.ink, alpha: 0.45 * t });
+  }
+}
+
+/** Jauge de vie sous le cadre ; une unité hors de combat est barrée d'une croix. */
 function drawHp(g: Graphics, token: Token): void {
   g.clear();
-  if (token.down) return;
-  const width = 34;
+  if (token.down) {
+    cross(g, 0, 0, 14).stroke({ width: 3, color: PALETTE.ink, cap: 'square' });
+    return;
+  }
+  const width = 30;
+  // Sous le rectangle ; sur la pointe basse du losange, qui laisse la place.
+  const y = token.mine ? frameBottom(true) + 3 : frameBottom(false) - 1;
   const ratio = Math.max(0, Math.min(1, token.hp / token.maxHp));
-  g.rect(-width / 2, 20, width, 6).fill(PALETTE.hpBack);
-  g.rect(-width / 2 + 1, 21, (width - 2) * ratio, 4).fill(PALETTE.light);
+  const color = ratio > 0.5 ? PALETTE.hpHigh : ratio > 0.25 ? PALETTE.hpMid : PALETTE.hpLow;
+  g.rect(-width / 2, y, width, 5)
+    .fill(PALETTE.paper)
+    .stroke({ width: 1, color: PALETTE.ink });
+  if (ratio > 0) g.rect(-width / 2 + 1, y + 1, (width - 2) * ratio, 3).fill(color);
 }
 
 function tokensOf(view: PlayerView, map: GameMap, side: Side): Map<string, Token> {

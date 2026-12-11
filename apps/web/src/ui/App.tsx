@@ -4,17 +4,19 @@ import { client } from '../client/game-client';
 import { useApp } from '../client/store';
 import { t } from '../i18n';
 import { AuthScreen } from './AuthScreen';
+import { Logo } from './icons';
 import { Lobby } from './Lobby';
 import { MatchScreen } from './match/MatchScreen';
 
 export function App() {
-  const { status, inMatch, connection, notice, username } = useApp(
+  const { status, inMatch, connection, notice, username, elo } = useApp(
     useShallow((s) => ({
       status: s.status,
       inMatch: s.match !== null,
       connection: s.connection,
       notice: s.notice,
       username: s.profile?.username ?? null,
+      elo: s.profile?.elo ?? null,
     })),
   );
 
@@ -26,7 +28,10 @@ export function App() {
   if (status === 'booting') {
     screen = (
       <main id="main" className="centered" tabIndex={-1}>
-        <p role="status">{t('app.loading')}</p>
+        <p role="status" className="loading">
+          <span className="spinner" aria-hidden="true" />
+          {t('app.loading')}
+        </p>
       </main>
     );
   } else if (status === 'offline') {
@@ -51,13 +56,19 @@ export function App() {
       <a className="skip-link" href="#main">
         {t('app.skipToContent')}
       </a>
-      <header className="app-header">
-        <h1 className="logo">
-          <span className="shape circle" aria-hidden="true" />
-          {t('app.name')}
-          <span className="shape diamond" aria-hidden="true" />
-        </h1>
-        <p className="tagline">{username ?? t('app.tagline')}</p>
+      <header className={`app-header${inMatch ? ' compact' : ''}`}>
+        <div className="brand">
+          <Logo />
+          <h1 className="logo">{t('app.name')}</h1>
+          <p className="tagline">{t('app.tagline')}</p>
+        </div>
+        {username ? (
+          <p className="user-chip">
+            <span className="shape mine" aria-hidden="true" />
+            <span className="user-name">{username}</span>
+            {elo !== null ? <span className="user-elo">{t('app.elo', { elo })}</span> : null}
+          </p>
+        ) : null}
       </header>
       {status === 'ready' && connection === 'reconnecting' ? (
         <p className="banner warning" role="status">
@@ -82,8 +93,15 @@ export function App() {
         </div>
       ) : null}
       {screen}
-      <footer className="app-footer">
+      <footer className={`app-footer${inMatch ? ' compact' : ''}`}>
         <p>{t('app.footer')}</p>
+        <p className="credits">
+          <a href="https://game-icons.net">{t('app.credits.icons')}</a> ({t('app.credits.authors')},{' '}
+          <a href="https://creativecommons.org/licenses/by/3.0/deed.fr">
+            {t('app.credits.licence')}
+          </a>
+          ). {t('app.credits.fonts')}
+        </p>
       </footer>
     </>
   );

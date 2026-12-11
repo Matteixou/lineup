@@ -25,8 +25,9 @@ ses unités (F13), et tenir sous une CSP stricte, avec un paquet initial de moin
    appellent ses méthodes. Il reprend la partie après chaque reconnexion (`match:resume`) et
    revient dans la file si le socket a été coupé pendant l'attente.
 4. **PixiJS chargé à la demande**, dès l'entrée en file d'attente. Le paquet initial pèse
-   126 Ko gzip ; le plateau et PixiJS, environ 100 Ko de plus. Le rendu ne connaît ni le réseau
-   ni les règles : il dessine une scène calculée sans PixiJS (`buildScene`), testée en jsdom.
+   149 Ko gzip, styles compris ; le plateau et PixiJS, environ 105 Ko de plus. Le rendu ne
+   connaît ni le réseau ni les règles : il dessine une scène calculée sans PixiJS
+   (`buildScene`), testée en jsdom.
 5. **Le canevas est doublé par le HTML.** Il est masqué aux lecteurs d'écran ; la liste des
    unités, leurs ordres, le journal des tours et la description de la case visée (région
    `aria-live`) donnent la même information. Tout se joue au clavier.
@@ -40,10 +41,20 @@ ses unités (F13), et tenir sous une CSP stricte, avec un paquet initial de moin
    pour que `vite preview` et les tests de bout en bout tournent sous la même politique que la
    production. PixiJS utilise son module `unsafe-eval` (shaders précompilés). Le serveur web de
    production ajoutera l'en-tête, seul à pouvoir porter `frame-ancestors`.
+9. **Direction artistique : carte d'état-major** (11 décembre 2026). Le plateau est une carte
+   papier dessinée par le code (`render/shapes.ts`) : courbes de niveau calculées par marching
+   squares sur un relief symétrique, bâtiments hachurés, haies, unités en cadres à la manière
+   des symboles militaires (rectangle bleu pour vous, losange orange pour l'adversaire). Les
+   silhouettes viennent de game-icons.net (CC BY 3.0) : seules les icônes utilisées sont
+   extraites dans `src/assets/game-icons.ts` (`pnpm --filter @lineup/web icons`), puis
+   rastérisées par `Path2D` pour PixiJS. Polices Barlow, Barlow Condensed et IBM Plex Mono
+   (OFL), auto-hébergées par Fontsource à cause de la CSP : six fichiers woff2, 120 Ko au
+   total, chargés seulement quand une page les utilise.
 
 ## Conséquences
 
 - Une règle du moteur modifiée s'applique au client sans autre changement.
 - Le rendu PixiJS n'est vérifié que par les tests de bout en bout (pas de WebGL en jsdom).
-- Les visuels sont des formes vectorielles dessinées par le code ; des images pourront les
-  remplacer sans toucher à la logique (voir `docs/design/prompts-gemini.md`).
+- Les visuels sont dessinés par le code ou viennent de bibliothèques sous licence libre ;
+  aucune image générée n'est nécessaire. Le crédit de game-icons.net est affiché dans le pied
+  de page, comme l'exige la licence CC BY 3.0.

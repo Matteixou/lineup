@@ -1,11 +1,14 @@
+import { UNIT_CLASSES, UNIT_STATS } from '@lineup/engine';
 import { useId, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { client } from '../client/game-client';
 import { useApp } from '../client/store';
+import { abilityName, className } from '../game/units';
 import { t } from '../i18n';
 import { loadBoard } from './board-loader';
 import { Dialog } from './Dialog';
 import { apiErrorText } from './errors';
+import { Icon, UnitToken, type IconName } from './icons';
 
 /** Accueil : profil, file d'attente (F06, F07) et compte (F03, F04). */
 export function Lobby() {
@@ -19,79 +22,135 @@ export function Lobby() {
     void client.joinQueue(ranked);
   }
 
+  const { played, wins, losses, draws } = profile.stats;
+
   return (
     <main id="main" className="lobby" tabIndex={-1}>
-      <section className="panel" aria-labelledby={`${id}-play`}>
-        <h2 id={`${id}-play`}>{t('lobby.hello', { name: profile.username })}</h2>
+      <section className="panel play-panel" aria-labelledby={`${id}-play`}>
+        <p className="eyebrow">{t('lobby.eyebrow')}</p>
+        <h2 id={`${id}-play`} className="lobby-title">
+          {t('lobby.hello', { name: profile.username })}
+        </h2>
         {queue ? (
           <QueuePanel ranked={queue.ranked} />
         ) : (
-          <div className="play-buttons">
-            <div>
-              <button
-                className="button primary"
-                type="button"
-                onClick={() => {
-                  join(true);
-                }}
-              >
-                {t('lobby.ranked')}
-              </button>
-              <p className="hint">{t('lobby.ranked.hint')}</p>
-            </div>
-            <div>
-              <button
-                className="button"
-                type="button"
-                onClick={() => {
-                  join(false);
-                }}
-              >
-                {t('lobby.casual')}
-              </button>
-              <p className="hint">{t('lobby.casual.hint')}</p>
-            </div>
+          <div className="mode-cards">
+            <ModeCard
+              icon="ranked"
+              primary
+              title={t('lobby.ranked')}
+              text={t('lobby.ranked.hint')}
+              onClick={() => {
+                join(true);
+              }}
+            />
+            <ModeCard
+              icon="casual"
+              title={t('lobby.casual')}
+              text={t('lobby.casual.hint')}
+              onClick={() => {
+                join(false);
+              }}
+            />
           </div>
         )}
+        <ul className="classes" aria-label={t('lobby.units.title')}>
+          {UNIT_CLASSES.map((cls) => {
+            const stats = UNIT_STATS[cls];
+            return (
+              <li key={cls}>
+                <UnitToken cls={cls} />
+                <span>
+                  <strong>{className(cls)}</strong>
+                  {t('lobby.unit.stats', {
+                    hp: stats.maxHp,
+                    move: stats.move,
+                    range: stats.range,
+                    ability: abilityName(stats.ability),
+                  })}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
-      <section className="panel" aria-labelledby={`${id}-stats`}>
-        <h2 id={`${id}-stats`}>{t('account.title')}</h2>
-        <dl className="stats">
-          <div>
-            <dt>{t('lobby.elo')}</dt>
-            <dd>{profile.elo}</dd>
-          </div>
-          <div>
-            <dt>{t('lobby.played')}</dt>
-            <dd>{profile.stats.played}</dd>
-          </div>
-          <div>
-            <dt>{t('lobby.wins')}</dt>
-            <dd>{profile.stats.wins}</dd>
-          </div>
-          <div>
-            <dt>{t('lobby.losses')}</dt>
-            <dd>{profile.stats.losses}</dd>
-          </div>
-          <div>
-            <dt>{t('lobby.draws')}</dt>
-            <dd>{profile.stats.draws}</dd>
-          </div>
-        </dl>
-        <AccountActions username={profile.username} />
-      </section>
+      <div className="lobby-side">
+        <section className="panel" aria-labelledby={`${id}-stats`}>
+          <h2 id={`${id}-stats`} className="panel-title">
+            {t('account.title')}
+          </h2>
+          <dl className="stats">
+            <div className="stat-elo">
+              <dt>{t('lobby.elo')}</dt>
+              <dd>{profile.elo}</dd>
+            </div>
+            <div>
+              <dt>{t('lobby.played')}</dt>
+              <dd>{played}</dd>
+            </div>
+            <div className="stat-win">
+              <dt>{t('lobby.wins')}</dt>
+              <dd>{wins}</dd>
+            </div>
+            <div className="stat-loss">
+              <dt>{t('lobby.losses')}</dt>
+              <dd>{losses}</dd>
+            </div>
+            <div>
+              <dt>{t('lobby.draws')}</dt>
+              <dd>{draws}</dd>
+            </div>
+          </dl>
+          {played > 0 ? (
+            <p className="record">
+              <progress max={played} value={wins} aria-hidden="true" />
+              <span>{t('lobby.winrate', { rate: Math.round((wins / played) * 100) })}</span>
+            </p>
+          ) : null}
+          <AccountActions username={profile.username} />
+        </section>
 
-      <section className="panel" aria-labelledby={`${id}-rules`}>
-        <h2 id={`${id}-rules`}>{t('lobby.rules.title')}</h2>
-        <ol className="rules">
-          <li>{t('lobby.rules.1')}</li>
-          <li>{t('lobby.rules.2')}</li>
-          <li>{t('lobby.rules.3')}</li>
-        </ol>
-        <p className="tip">{t('auth.twoPlayers')}</p>
-      </section>
+        <section className="panel" aria-labelledby={`${id}-rules`}>
+          <h2 id={`${id}-rules`} className="panel-title">
+            {t('lobby.rules.title')}
+          </h2>
+          <ol className="rules">
+            <li>{t('lobby.rules.1')}</li>
+            <li>{t('lobby.rules.2')}</li>
+            <li>{t('lobby.rules.3')}</li>
+          </ol>
+          <p className="tip">{t('auth.twoPlayers')}</p>
+        </section>
+      </div>
     </main>
+  );
+}
+
+function ModeCard({
+  icon,
+  title,
+  text,
+  primary = false,
+  onClick,
+}: {
+  icon: IconName;
+  title: string;
+  text: string;
+  primary?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`mode-card${primary ? ' primary' : ''}`} onClick={onClick}>
+      <span className="mode-card-icon">
+        <Icon name={icon} />
+      </span>
+      <span className="mode-card-body">
+        <span className="mode-card-title">{title}</span>
+        <span className="mode-card-text">{text}</span>
+      </span>
+      <Icon name="arrow" className="mode-card-arrow" />
+    </button>
   );
 }
 
@@ -99,22 +158,28 @@ function QueuePanel({ ranked }: { ranked: boolean }) {
   const status = useApp((s) => s.queue?.status ?? null);
   return (
     <div className="queue">
-      <p className="queue-title" role="status">
-        <span className="spinner" aria-hidden="true" />
-        {t(ranked ? 'queue.searching.ranked' : 'queue.searching.casual')}
-      </p>
-      {status ? (
-        <p className="muted">
-          {t('queue.status', {
-            position: status.position,
-            seconds: Math.round(status.waitedMs / 1000),
-            range: status.eloRange,
-          })}
+      <div className="radar" aria-hidden="true">
+        <span className="radar-sweep" />
+        <span className="radar-blip mine" />
+        <span className="radar-blip enemy" />
+      </div>
+      <div className="queue-body">
+        <p className="queue-title" role="status">
+          {t(ranked ? 'queue.searching.ranked' : 'queue.searching.casual')}
         </p>
-      ) : null}
-      <button className="button" type="button" onClick={() => void client.leaveQueue()}>
-        {t('queue.leave')}
-      </button>
+        {status ? (
+          <p className="muted">
+            {t('queue.status', {
+              position: status.position,
+              seconds: Math.round(status.waitedMs / 1000),
+              range: status.eloRange,
+            })}
+          </p>
+        ) : null}
+        <button className="button" type="button" onClick={() => void client.leaveQueue()}>
+          {t('queue.leave')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -142,11 +207,12 @@ function AccountActions({ username }: { username: string }) {
 
   return (
     <div className="account-actions">
-      <button className="button" type="button" onClick={() => void client.logout()}>
+      <button className="button small" type="button" onClick={() => void client.logout()}>
+        <Icon name="logout" />
         {t('account.logout')}
       </button>
       <button
-        className="button danger"
+        className="button small ghost-danger"
         type="button"
         onClick={() => {
           setTyped('');
@@ -154,6 +220,7 @@ function AccountActions({ username }: { username: string }) {
           setOpen(true);
         }}
       >
+        <Icon name="trash" />
         {t('account.delete')}
       </button>
       <Dialog

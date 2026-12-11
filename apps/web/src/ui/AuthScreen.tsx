@@ -3,6 +3,13 @@ import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import { client } from '../client/game-client';
 import { t, type MessageKey } from '../i18n';
 import { apiErrorText, apiFieldErrors, type AuthField } from './errors';
+import { BoardArt, Icon, type IconName } from './icons';
+
+const FEATURES: { icon: IconName; key: 'turns' | 'fog' | 'elo' }[] = [
+  { icon: 'clock', key: 'turns' },
+  { icon: 'eye', key: 'fog' },
+  { icon: 'trophy', key: 'elo' },
+];
 
 type Mode = 'login' | 'register';
 type Values = Record<AuthField, string>;
@@ -75,9 +82,27 @@ export function AuthScreen() {
 
   return (
     <main id="main" className="auth" tabIndex={-1}>
+      <section className="hero" aria-labelledby={`${id}-hero`}>
+        <p className="eyebrow">{t('auth.hero.eyebrow')}</p>
+        <h2 id={`${id}-hero`} className="hero-title">
+          {t('auth.hero.title')}
+        </h2>
+        <p className="hero-lead">{t('auth.intro')}</p>
+        <BoardArt />
+        <ul className="features">
+          {FEATURES.map(({ icon, key }) => (
+            <li key={key}>
+              <Icon name={icon} />
+              <span>
+                <strong>{t(`auth.feature.${key}.title`)}</strong>
+                {t(`auth.feature.${key}.text`)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
       <section className="panel auth-panel" aria-labelledby={titleId}>
         <h2 id={titleId}>{t(mode === 'login' ? 'auth.login.title' : 'auth.register.title')}</h2>
-        <p className="muted">{t('auth.intro')}</p>
         <form noValidate onSubmit={(e) => void submit(e)}>
           {formError ? (
             <p className="form-error" role="alert">
@@ -134,7 +159,7 @@ export function AuthScreen() {
               </div>
             );
           })}
-          <button className="button primary" type="submit" disabled={pending}>
+          <button className="button primary block" type="submit" disabled={pending}>
             {pending
               ? t('auth.pending')
               : t(mode === 'login' ? 'auth.login.submit' : 'auth.register.submit')}

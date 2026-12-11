@@ -9,6 +9,7 @@ import { t } from '../../i18n';
 import { LazyBoard } from '../board-loader';
 import { Dialog } from '../Dialog';
 import { useMediaQuery } from '../hooks';
+import { Icon } from '../icons';
 import { describeCell, orderText } from './describe';
 import { EndDialog } from './EndDialog';
 import { EventLog } from './EventLog';
@@ -176,94 +177,120 @@ export function MatchScreen() {
       <Hud />
       <div className="match-body">
         <div className="board-column">
-          <div
-            ref={boardRef}
-            className="board"
-            role="application"
-            tabIndex={0}
-            aria-label={t('match.board')}
-            aria-describedby="board-help mode-help"
-            onFocus={() => {
-              setBoardFocused(true);
-              setAnnounce(describeCell(match, match.cursor));
-            }}
-            onBlur={() => {
-              setBoardFocused(false);
-            }}
-          >
-            <Suspense fallback={<p className="board-loading">{t('app.loading')}</p>}>
-              <LazyBoard
-                map={map}
-                side={match.side}
-                scene={scene}
-                animation={match.animation}
-                reducedMotion={reducedMotion}
-                onCell={applyAt}
-                onHover={(cell) => {
-                  setHover((prev) =>
-                    (prev && cell && sameCell(prev, cell)) || prev === cell ? prev : cell,
-                  );
-                }}
-                onReady={() => {
-                  setBoardReady(true);
-                }}
-                onAnimationDone={() => {
-                  client.animationDone();
-                }}
-              />
-            </Suspense>
+          <div className="board-frame">
+            <ol className="ruler ruler-cols" aria-hidden="true">
+              {Array.from({ length: map.width }, (_, i) => (
+                <li key={i}>{i + 1}</li>
+              ))}
+            </ol>
+            <ol className="ruler ruler-rows" aria-hidden="true">
+              {Array.from({ length: map.height }, (_, i) => (
+                <li key={i}>{i + 1}</li>
+              ))}
+            </ol>
+            <div
+              ref={boardRef}
+              className="board"
+              role="application"
+              tabIndex={0}
+              aria-label={t('match.board')}
+              aria-describedby="board-help mode-help"
+              onFocus={() => {
+                setBoardFocused(true);
+                setAnnounce(describeCell(match, match.cursor));
+              }}
+              onBlur={() => {
+                setBoardFocused(false);
+              }}
+            >
+              <Suspense fallback={<p className="board-loading">{t('app.loading')}</p>}>
+                <LazyBoard
+                  map={map}
+                  side={match.side}
+                  scene={scene}
+                  animation={match.animation}
+                  reducedMotion={reducedMotion}
+                  onCell={applyAt}
+                  onHover={(cell) => {
+                    setHover((prev) =>
+                      (prev && cell && sameCell(prev, cell)) || prev === cell ? prev : cell,
+                    );
+                  }}
+                  onReady={() => {
+                    setBoardReady(true);
+                  }}
+                  onAnimationDone={() => {
+                    client.animationDone();
+                  }}
+                />
+              </Suspense>
+              {hint ? (
+                <p className="board-toast" role="status">
+                  {hint}
+                </p>
+              ) : null}
+            </div>
           </div>
-          <p id="board-help" className="hint">
+          <p id="board-help" className="sr-only">
             {t('match.board.help')}
           </p>
           <p className="sr-only" aria-live="polite">
             {announce}
           </p>
-          {hint ? (
-            <p className="hint warning" role="status">
-              {hint}
-            </p>
-          ) : null}
           <Legend />
+          <Keys />
         </div>
 
         <div className="side-column">
-          <UnitPanel match={match} onSelect={select} onMode={setMode} onHold={hold} />
-          <section className="panel actions" aria-label={t('match.orders.validate')}>
-            <p className="status" role="status">
-              {status}
-            </p>
-            {match.phase === 'resolving' && !reducedMotion ? (
+          <section
+            className={`panel actions phase-${match.phase}${match.locked.mine ? ' locked' : ''}`}
+            aria-label={t('match.orders.validate')}
+          >
+            <div className="actions-head">
+              <p className="status" role="status">
+                {match.locked.opponent && match.phase === 'planning' ? (
+                  <span className="status-dot" aria-hidden="true" />
+                ) : null}
+                {status}
+              </p>
               <button
-                className="button small"
+                className="button small ghost-danger forfeit"
                 type="button"
+                disabled={match.phase === 'ended'}
                 onClick={() => {
-                  client.animationDone();
+                  setForfeitOpen(true);
                 }}
               >
-                {t('match.skipAnimation')}
+                <Icon name="flag" />
+                {t('match.forfeit')}
               </button>
-            ) : null}
-            <button
-              className="button primary"
-              type="button"
-              disabled={!editable}
-              onClick={() => void client.submitOrders()}
-            >
-              {match.locked.mine ? t('match.orders.validated') : t('match.orders.validate')}{' '}
-              <kbd aria-hidden="true">V</kbd>
-            </button>
-            <button
-              className="button danger"
-              type="button"
-              disabled={match.phase === 'ended'}
-              onClick={() => {
-                setForfeitOpen(true);
-              }}
-            >
-              {t('match.forfeit')}
-            </button>
+            </div>
+            <div className="actions-row">
+              <button
+                className="button primary validate"
+                type="button"
+                disabled={!editable}
+                onClick={() => void client.submitOrders()}
+              >
+                <Icon name="check" />
+                {match.locked.mine ? t('match.orders.validated') : t('match.orders.validate')}
+                <kbd aria-hidden="true">V</kbd>
+              </button>
+              {match.phase === 'resolving' && !reducedMotion ? (
+                <button
+                  className="button small skip"
+                  type="button"
+                  onClick={() => {
+                    client.animationDone();
+                  }}
+                >
+                  <Icon name="skip" />
+                  {t('match.skipAnimation')}
+                </button>
+              ) : null}
+            </div>
           </section>
+          <UnitPanel match={match} onSelect={select} onMode={setMode} onHold={hold} />
           <EventLog match={match} />
         </div>
       </div>
@@ -313,25 +340,50 @@ export function MatchScreen() {
 
 function Legend() {
   return (
-    <details className="legend">
-      <summary>{t('match.legend')}</summary>
-      <ul>
-        <li>
-          <span className="shape circle" aria-hidden="true" /> {t('match.legend.mine')}
+    <ul className="legend" aria-label={t('match.legend')}>
+      <li>
+        <span className="shape mine" aria-hidden="true" />
+        {t('match.legend.mine')}
+      </li>
+      <li>
+        <span className="shape enemy" aria-hidden="true" />
+        {t('match.legend.enemy')}
+      </li>
+      <li>
+        <span className="swatch fog" aria-hidden="true" />
+        {t('match.legend.fog')}
+      </li>
+      <li>
+        <span className="swatch cover" aria-hidden="true" />
+        {t('match.legend.cover')}
+      </li>
+      <li>
+        <span className="swatch objective" aria-hidden="true" />
+        {t('match.legend.objective')}
+      </li>
+    </ul>
+  );
+}
+
+/** Rappel visuel des raccourcis ; la version complète est lue avec le plateau (#board-help). */
+function Keys() {
+  const keys: [string, string][] = [
+    ['1 2 3', t('match.keys.unit')],
+    ['D', t('match.keys.move')],
+    ['T', t('match.keys.shoot')],
+    ['C', t('match.keys.ability')],
+    ['← ↑ → ↓', t('match.keys.aim')],
+    [t('match.keys.enter'), t('match.keys.apply')],
+    ['V', t('match.keys.validate')],
+  ];
+  return (
+    <ul className="keys" aria-hidden="true">
+      {keys.map(([key, label]) => (
+        <li key={key}>
+          <kbd>{key}</kbd>
+          {label}
         </li>
-        <li>
-          <span className="shape diamond" aria-hidden="true" /> {t('match.legend.enemy')}
-        </li>
-        <li>
-          <span className="swatch fog" aria-hidden="true" /> {t('match.legend.fog')}
-        </li>
-        <li>
-          <span className="swatch cover" aria-hidden="true" /> {t('match.legend.cover')}
-        </li>
-        <li>
-          <span className="swatch objective" aria-hidden="true" /> {t('match.legend.objective')}
-        </li>
-      </ul>
-    </details>
+      ))}
+    </ul>
   );
 }

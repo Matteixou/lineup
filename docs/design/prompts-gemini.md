@@ -1,5 +1,10 @@
 # Prompts de génération des visuels (Gemini)
 
+> **Plus utilisé depuis le 11 décembre 2026.** Le jeu a pris la direction « carte d'état-major »
+> : plateau en papier dessiné par le code, icônes de game-icons.net, polices Barlow et IBM Plex
+> Mono (voir `docs/adr/0003-architecture-client.md`, point 9). Ce document reste pour mémoire ;
+> ses couleurs ne sont plus celles du jeu.
+
 Ce document liste tous les visuels dont le jeu a besoin, avec un prompt prêt à copier pour
 chacun. Les prompts sont en anglais : les modèles d'image de Gemini suivent mieux les consignes
 de cadrage et de fond en anglais.
@@ -13,10 +18,10 @@ l'adversaire.
 
 | Rôle             | Couleur   |
 | ---------------- | --------- |
-| Fond de page     | `#10161F` |
+| Fond de page     | `#0D131C` |
 | Sol du plateau   | `#1C2633` |
-| Murs             | `#3A4657` |
-| Couverture basse | `#4F6B5E` |
+| Murs             | `#4B596E` |
+| Couverture basse | `#5F7D6B` |
 | Zones d'objectif | `#E8C547` |
 | Vos unités       | `#5FB0FF` |
 | Unités ennemies  | `#FF9F43` |
@@ -25,8 +30,13 @@ l'adversaire.
 ## Règles à respecter (accessibilité et code)
 
 - **Les couleurs d'équipe sont appliquées par le code, pas par l'image.** Les emblèmes et les
-  icônes sont générés en **blanc uni**, puis teintés en bleu ou en orange à l'affichage. Les
+  icônes sont générés en **blanc uni**, puis teintés par le code : à l'encre sombre (`#0B1220`)
+  sur les pions bleus et orange, car le blanc sur le bleu n'atteint pas le contraste de 3:1. Les
   contrastes restent ainsi maîtrisés (WCAG AA), et une seule image sert aux deux camps.
+- **Le jeu n'attend pas ces images.** Depuis le 11 décembre 2026, tout est dessiné en vecteur
+  par le code (`apps/web/src/render/shapes.ts` pour le plateau, `apps/web/src/ui/icons.tsx`
+  pour l'interface) dans cette direction artistique. Une image générée remplace la fonction de
+  dessin correspondante, sans toucher au reste.
 - **La forme double la couleur (NF09)** : vos unités sont des **cercles**, les ennemis des
   **losanges**. Ces cadres sont dessinés par le code ; l'emblème de classe va à l'intérieur.
 - **Chaque classe doit se reconnaître à sa silhouette seule**, sans la couleur, à 48 pixels.
@@ -64,7 +74,7 @@ grille (sol discret, zones d'objectif 2 × 2 exactement sur les cases).
 Fichier : `reference.png` (sert seulement de référence, pas utilisée dans le jeu)
 
 ```text
-Top-down orthographic view of a minimalist tactical board game, 12 by 12 square grid seen from directly above at 90 degrees. Dark slate floor tiles (#1C2633) separated by thin faint grid lines, raised grey-blue wall blocks (#3A4657) casting short soft shadows, a few low cover pieces made of muted green-grey sandbag rows (#4F6B5E), two 2x2 objective zones marked by a soft golden glow (#E8C547) with subtle chevron floor markings. Three round blue tokens (#5FB0FF) at the bottom and three diamond-shaped orange tokens (#FF9F43) at the top, each token carrying a simple white emblem. Flat vector illustration style, clean geometric shapes, gentle soft lighting from the top-left, calm and readable like a modern board game, no characters, no blood, no text, no logo, no watermark.
+Top-down orthographic view of a minimalist tactical board game, 12 by 12 square grid seen from directly above at 90 degrees. Dark slate floor tiles (#1C2633) separated by thin faint grid lines, raised grey-blue wall blocks (#4B596E) casting short soft shadows, a few low cover pieces made of muted green-grey sandbag rows (#5F7D6B), two 2x2 objective zones marked by a soft golden glow (#E8C547) with subtle chevron floor markings. Three round blue tokens (#5FB0FF) at the bottom and three diamond-shaped orange tokens (#FF9F43) at the top, each token carrying a simple white emblem. Flat vector illustration style, clean geometric shapes, gentle soft lighting from the top-left, calm and readable like a modern board game, no characters, no blood, no text, no logo, no watermark.
 ```
 
 ## 1. Emblèmes des classes d'unités
@@ -127,13 +137,13 @@ Fichier : `tile-floor.png`
 Fichier : `tile-wall.png`
 
 ```text
-[Préfixe commun] Top-down orthographic view of a single raised square wall block (#3A4657) seen from directly above, flat top face with a slightly lighter top-left edge and a short soft shadow toward the bottom-right, sturdy and simple, fills the frame edge to edge as one grid tile. No text.
+[Préfixe commun] Top-down orthographic view of a single raised square wall block (#4B596E) seen from directly above, flat top face with a slightly lighter top-left edge and a short soft shadow toward the bottom-right, sturdy and simple, fills the frame edge to edge as one grid tile. No text.
 ```
 
 Fichier : `tile-cover.png`
 
 ```text
-[Préfixe commun] Top-down orthographic view of a low cover piece filling one square grid tile: a neat row of rounded muted green-grey sandbags (#4F6B5E) seen from directly above, slightly lower and lighter than a wall, small soft shadow toward the bottom-right. Solid flat magenta background (#FF00FF) around the sandbags, no texture on the background. No text.
+[Préfixe commun] Top-down orthographic view of a low cover piece filling one square grid tile: a neat row of rounded muted green-grey sandbags (#5F7D6B) seen from directly above, slightly lower and lighter than a wall, small soft shadow toward the bottom-right. Solid flat magenta background (#FF00FF) around the sandbags, no texture on the background. No text.
 ```
 
 Fichier : `tile-objective.png`
@@ -193,7 +203,7 @@ Fichier : `logo-full.png` (facultatif : le nom peut rester en texte HTML)
 Fichier : `bg-lobby.png` (fond des écrans d'accueil, format 16:9)
 
 ```text
-Wide 16:9 background illustration for the menu screens of a minimalist tactical board game: a very dark slate (#10161F) top-down view of a large abstract tactical map with faint grid lines, a few raised wall blocks, sandbag rows and softly glowing golden objective plates, fading to near-black toward the edges and the center so that text placed on top stays readable. Flat vector illustration, low contrast, calm mood, no characters, no tokens, no text, no logo, no watermark.
+Wide 16:9 background illustration for the menu screens of a minimalist tactical board game: a very dark slate (#0D131C) top-down view of a large abstract tactical map with faint grid lines, a few raised wall blocks, sandbag rows and softly glowing golden objective plates, fading to near-black toward the edges and the center so that text placed on top stays readable. Flat vector illustration, low contrast, calm mood, no characters, no tokens, no text, no logo, no watermark.
 ```
 
 ---
