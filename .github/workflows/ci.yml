@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Ryuk, le nettoyeur de conteneurs de Testcontainers, est une image de plus à tirer de Docker
+  # Hub ; un runner de CI est jeté après chaque job, il n'a rien à nettoyer.
+  TESTCONTAINERS_RYUK_DISABLED: 'true'
+
 # Une nouvelle poussée annule l'analyse en cours d'une pull request, jamais un déploiement.
 concurrency:
   group: ci-${{ github.ref }}
@@ -37,6 +42,8 @@ jobs:
         run: pnpm lint
       - name: Types
         run: pnpm typecheck
+      - name: Images des conteneurs de test
+        run: sh .github/scripts/images-de-test.sh
       # Moteur : couverture ≥ 90 % (1 000 parties aléatoires sous instrumentation).
       # Serveur : tests d'intégration sur PostgreSQL et Redis lancés par Testcontainers.
       - name: Tests unitaires, propriétés et intégration, avec couverture
@@ -86,6 +93,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Images des conteneurs de test
+        run: sh .github/scripts/images-de-test.sh
       - run: pnpm e2e --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: failure()
