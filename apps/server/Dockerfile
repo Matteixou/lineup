@@ -3,7 +3,11 @@
 #   build    dépendances complètes, client Prisma généré, bundle esbuild (dist/main.mjs)
 #   migrate  CLI Prisma seule : `prisma migrate deploy`, lancé avant chaque démarrage du serveur
 #   runtime  Node, le bundle et le seul module natif (argon2) ; utilisateur non root
+# npm, corepack et yarn viennent de l'image de base et ne servent pas à l'exécution : ils sont retirés
+# des images finales, avec leurs dépendances (le scan Trivy de la CI y trouvait des failles de tar).
 ARG NODE_IMAGE=node:24-alpine
+ARG NODE_TOOLS="/usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg"
 
 FROM ${NODE_IMAGE} AS build
 RUN npm install --global pnpm@12.28.0 && npm cache clean --force
@@ -29,15 +33,19 @@ RUN pnpm --filter @lineup/server build \
  && cp -RL "$native" "$(dirname "$native")"/argon2-linux-* /out/node_modules/@node-rs/
 
 FROM ${NODE_IMAGE} AS migrate
+ARG NODE_TOOLS
 WORKDIR /migrate
 # Même version que la dépendance `prisma` de apps/server/package.json.
-RUN npm install --no-fund --no-audit prisma@7.10.1 && npm cache clean --force
+RUN npm install --no-fund --no-audit prisma@7.10.1 && npm cache clean --force \
+ && rm -rf $NODE_TOOLS /root/.npm
 COPY apps/server/prisma.config.ts ./
 COPY apps/server/prisma prisma
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 FROM ${NODE_IMAGE} AS runtime
+ARG NODE_TOOLS
+RUN rm -rf $NODE_TOOLS
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4000
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./

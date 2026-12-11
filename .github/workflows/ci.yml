@@ -114,11 +114,15 @@ jobs:
           docker build -f apps/server/Dockerfile --target runtime -t lineup/server:ci .
           docker build -f apps/web/Dockerfile -t lineup/web:ci .
       - name: Trivy (vulnérabilités hautes et critiques corrigeables)
+        # Les deux images sont toujours scannées ; l'étape échoue ensuite si l'une a une faille.
         run: |
+          status=0
           for image in lineup/server:ci lineup/web:ci; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest \
-              image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress "$image"
+              image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress "$image" \
+              || status=1
           done
+          exit "$status"
 
   commits:
     name: Messages de commit (Conventional Commits)
