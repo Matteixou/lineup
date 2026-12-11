@@ -1,0 +1,41 @@
+{
+  "name": "lineup",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "coverage": "turbo run coverage",
+    "typecheck": "turbo run typecheck && tsc -p e2e/tsconfig.json --noEmit",
+    "lint": "turbo run generate && eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev": "pnpm --parallel --filter @lineup/server --filter @lineup/web dev",
+    "console": "pnpm --filter @lineup/server console",
+    "db:migrate": "pnpm --filter @lineup/server db:migrate",
+    "dev:server": "pnpm --filter @lineup/server dev",
+    "dev:web": "pnpm --filter @lineup/web dev",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-import-x": "^4.19.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

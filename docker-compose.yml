@@ -1,0 +1,39 @@
+# Développement local : PostgreSQL 17 et Redis 7. Le serveur tourne sur la machine (`pnpm dev`).
+# Ports hôtes décalés (5433, 6380) pour cohabiter avec une installation locale existante.
+# Le serveur et le front conteneurisés arrivent avec le déploiement (jalon J4).
+name: lineup
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lineup
+      POSTGRES_PASSWORD: lineup
+      POSTGRES_DB: lineup
+    ports:
+      - '${POSTGRES_HOST_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lineup -d lineup']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    # AOF : les parties en cours survivent à un redémarrage de Redis (NF07).
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_HOST_PORT:-6380}:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  redisdata:

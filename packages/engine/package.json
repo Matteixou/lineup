@@ -1,0 +1,25 @@
+{
+  "name": "@lineup/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Moteur de règles pur et déterministe de Lineup (aucune I/O).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:quick": "vitest run --mode quick",
+    "coverage": "vitest run --coverage --mode coverage",
+    "bench": "vitest bench --run",
+    "typecheck": "tsc -p tsconfig.src.json --noEmit && tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@lineup/config": "workspace:*",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "^4.11.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

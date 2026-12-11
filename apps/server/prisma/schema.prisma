@@ -1,0 +1,127 @@
+// Données durables de Lineup (cahier des charges, section 6). Redis garde le temporaire.
+// Noms de tables et de colonnes en snake_case côté base, camelCase côté TypeScript.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  PLAYER
+  ADMIN
+}
+
+enum MatchStatus {
+  IN_PROGRESS
+  FINISHED
+  ABORTED
+}
+
+enum EndReason {
+  ELIMINATION
+  OBJECTIVES
+  TURN_LIMIT
+  FORFEIT
+  DRAW
+}
+
+enum Side {
+  A
+  B
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  /// Remplacé par un identifiant neutre à la suppression du compte (RGPD).
+  username      String         @unique @db.VarChar(64)
+  /// Effacé (null) à la suppression du compte.
+  email         String?        @unique @db.VarChar(254)
+  /// Hash Argon2id ; effacé (null) à la suppression du compte.
+  passwordHash  String?        @map("password_hash")
+  elo           Int            @default(1000)
+  role          Role           @default(PLAYER)
+  bannedAt      DateTime?      @map("banned_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  deletedAt     DateTime?      @map("deleted_at")
+  refreshTokens RefreshToken[]
+  matches       MatchPlayer[]
+  wins          Match[]        @relation("MatchWinner")
+
+  @@index([elo])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// SHA-256 du jeton : le jeton lui-même n'est jamais stocké.
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  /// Tous les jetons issus d'une même connexion. Une réutilisation révoque toute la famille.
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Match {
+  id           String        @id @default(uuid()) @db.Uuid
+  mapId        String        @map("map_id")
+  mapVersion   Int           @map("map_version")
+  /// Version des règles du moteur : un replay doit être rejoué avec les mêmes règles.
+  rulesVersion Int           @map("rules_version")
+  /// Graine du PRNG : rend la partie rejouable.
+  seed         BigInt
+  status       MatchStatus   @default(IN_PROGRESS)
+  ranked       Boolean       @default(true)
+  winnerId     String?       @map("winner_id") @db.Uuid
+  endReason    EndReason?    @map("end_reason")
+  turnsPlayed  Int           @default(0) @map("turns_played")
+  startedAt    DateTime      @default(now()) @map("started_at")
+  endedAt      DateTime?     @map("ended_at")
+  winner       User?         @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  players      MatchPlayer[]
+  turns        MatchTurn[]
+
+  @@index([status, endedAt])
+  @@map("matches")
+}
+
+model MatchPlayer {
+  matchId   String @map("match_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+  side      Side
+  eloBefore Int    @map("elo_before")
+  eloAfter  Int?   @map("elo_after")
+  score     Int    @default(0)
+  match     Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([matchId, userId])
+  @@unique([matchId, side])
+  @@index([userId])
+  @@map("match_players")
+}
+
+model MatchTurn {
+  matchId    String   @map("match_id") @db.Uuid
+  turnNumber Int      @map("turn_number")
+  /// { A: Order[], B: Order[] } tels que passés au moteur.
+  orders     Json
+  /// Empreinte SHA-256 de l'état après résolution.
+  stateHash  String   @map("state_hash") @db.Char(64)
+  resolvedAt DateTime @default(now()) @map("resolved_at")
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@id([matchId, turnNumber])
+  @@map("match_turns")
+}

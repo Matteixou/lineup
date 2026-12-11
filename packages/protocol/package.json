@@ -1,0 +1,24 @@
+{
+  "name": "@lineup/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Schémas Zod et types partagés du contrat REST / WebSocket.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.src.json --noEmit && tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@lineup/engine": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@lineup/config": "workspace:*",
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

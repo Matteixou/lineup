@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+dist
+coverage
+.turbo
+apps/server/src/generated
+apps/server/prisma/migrations/**/*.sql
