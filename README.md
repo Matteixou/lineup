@@ -1,5 +1,7 @@
 # Lineup
 
+[![CI](https://github.com/Matteixou/lineup/actions/workflows/ci.yml/badge.svg)](https://github.com/Matteixou/lineup/actions/workflows/ci.yml)
+
 Jeu tactique 1v1 en tours simultanés, jouable dans le navigateur. Projet portfolio full stack :
 serveur autoritaire, moteur déterministe, brouillard de guerre calculé côté serveur.
 
@@ -9,9 +11,10 @@ serveur autoritaire, moteur déterministe, brouillard de guerre calculé côté 
 locale ; régénérée par `e2e/gif.spec.ts` (`RECORD_GIF=1`).</sub>
 
 > **État : jalon J4 (MVP prêt à mettre en ligne).** Le jeu complet tourne en conteneurs derrière
-> Caddy (HTTPS), avec CI, déploiement continu, métriques Prometheus, comptes de démo, pages
-> légales et un test de charge k6 de 200 parties simultanées. Reste la mise en ligne elle-même
-> (VPS, nom de domaine, dépôt public) : voir [docs/deploiement.md](docs/deploiement.md).
+> Caddy (HTTPS), avec comptes de démo, pages légales, métriques Prometheus et un test de charge k6
+> de 200 parties simultanées. La CI est verte sur `main` et publie les images sur GitHub Container
+> Registry. Reste le serveur lui-même (VPS, nom de domaine, secrets) : voir
+> [docs/deploiement.md](docs/deploiement.md).
 
 ## Architecture
 
