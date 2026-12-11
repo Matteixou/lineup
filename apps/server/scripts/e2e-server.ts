@@ -10,7 +10,10 @@ const port = Number(process.env.E2E_SERVER_PORT ?? 4100);
 
 const stack = await startStack();
 const server = await createServer({
-  ...loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'warn' }),
+  // Tours de 2 minutes au lieu de 30 s : sur un runner de CI lent, la minuterie pouvait clore un
+  // tour entre deux actions d'un test, qui validait alors le tour suivant. Aucun test de bout en
+  // bout ne porte sur la minuterie (couverte par les tests d'intégration du serveur).
+  ...loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'warn', TURN_MS: '120000' }),
   host: '127.0.0.1',
   port,
   databaseUrl: stack.databaseUrl,

@@ -63,22 +63,30 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   const FROZEN = { timeout: 15_000 };
   const shot = (name: string) => test.info().outputPath(`${name}.png`);
   /** Échange de tirs entre les deux Assauts, avec une image prise pendant l'animation. */
-  async function exchange(capture: string) {
+  async function exchange(turn: number, capture: string) {
     await order(a, '1', 't', 3, 2);
     await expect(a.getByText('Ordre : Tirer en (4, 3)')).toBeVisible();
-    await validate(a);
+    await validate(a, turn);
     await order(b, '1', 't', 8, 6);
     await expect(b.getByText('Ordre : Tirer en (9, 7)')).toBeVisible();
     await freeze(a);
-    await validate(b);
+    await validate(b, turn);
     await expect(skip(a)).toBeVisible(FROZEN);
     // 300 ms d'animation exactement : l'image montre toujours le même instant du tir.
     await a.clock.runFor(300);
     await a.screenshot({ path: shot(capture) });
     await a.clock.resume();
   }
-  async function validate(page: Page) {
-    await page.getByRole('button', { name: 'Valider les ordres' }).click();
+  /**
+   * Valide les ordres du tour `turn`. Si la minuterie du serveur avait déjà clos ce tour, le
+   * bouton se réactiverait au tour suivant et le clic validerait celui-là sans que rien ne le
+   * signale : le tour affiché et le bouton actif sont donc vérifiés juste avant le clic.
+   */
+  async function validate(page: Page, turn: number) {
+    await expect(page.getByText(`Tour ${turn} / 30`)).toBeVisible();
+    const button = page.getByRole('button', { name: 'Valider les ordres' });
+    expect(await button.isEnabled(), `ordres du tour ${turn} encore modifiables`).toBe(true);
+    await button.click();
     await expect(page.getByRole('button', { name: 'Ordres validés' })).toBeDisabled();
   }
 
@@ -87,13 +95,13 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   await expect(a.getByText('Ordre : Sprint jusqu’en (5, 8)')).toBeVisible();
   await order(a, '2', 'c', 3, 5);
   await expect(a.getByText('Ordre : Révéler autour de (4, 6)')).toBeVisible();
-  await validate(a);
+  await validate(a, 1);
   await order(b, '1', 'c', 8, 10);
   await expect(b.getByText('Ordre : Sprint jusqu’en (9, 11)')).toBeVisible();
   await order(b, '3', 'c', 10, 10);
   await expect(b.getByText('Ordre : Fumigène en (11, 11)')).toBeVisible();
   await freeze(a);
-  await validate(b);
+  await validate(b, 1);
 
   // L'animation du tour 1 est figée à son début : le joueur A la passe.
   await skip(a).click(FROZEN);
@@ -109,14 +117,14 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   // Tour 2 : les deux Assauts avancent.
   await order(a, '1', 'd', 3, 5);
   await expect(a.getByText('Ordre : Se déplacer en (4, 6)')).toBeVisible();
-  await validate(a);
+  await validate(a, 2);
   await order(b, '1', 'd', 8, 9);
   await expect(b.getByText('Ordre : Se déplacer en (9, 10)')).toBeVisible();
-  await validate(b);
+  await validate(b, 2);
   for (const page of [a, b]) await expect(page.getByText('Tour 3 / 30')).toBeVisible();
 
   // Tour 3 : échange de tirs.
-  await exchange('combat-tir-en-cours-a');
+  await exchange(3, 'combat-tir-en-cours-a');
   for (const page of [a, b]) {
     await expect(page.getByText('Tour 4 / 30')).toBeVisible();
     await expect(log(page).getByText('Votre Assaut : −35 PV, reste 65.')).toBeVisible();
@@ -127,9 +135,9 @@ test('combat classé : capacités, tirs, animation passée et abandon', async ({
   await b.screenshot({ path: shot('combat-tour-4-b') });
 
   // Tours 4 et 5 : deux échanges de plus ; les deux Assauts tombent ensemble.
-  await exchange('combat-tour-4-tir-en-cours-a');
+  await exchange(4, 'combat-tour-4-tir-en-cours-a');
   for (const page of [a, b]) await expect(page.getByText('Tour 5 / 30')).toBeVisible();
-  await exchange('combat-mort-en-cours-a');
+  await exchange(5, 'combat-mort-en-cours-a');
   for (const page of [a, b]) {
     await expect(page.getByText('Tour 6 / 30')).toBeVisible();
     await expect(log(page).getByText('Hors de combat : Votre Assaut.')).toBeVisible();
