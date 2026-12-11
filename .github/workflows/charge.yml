@@ -1,0 +1,29 @@
+# Test de charge hebdomadaire (cahier des charges, section 10) : le scénario k6 de load/parties.js
+# contre la préproduction, 200 parties simultanées pendant 10 minutes. Lançable à la main.
+name: Charge
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    name: k6, 200 parties simultanées
+    # Comme le déploiement : seulement une fois la préproduction en ligne.
+    if: vars.DEPLOIEMENT_ACTIF == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: preproduction
+    steps:
+      - uses: actions/checkout@v4
+      - name: k6
+        env:
+          LOAD_PASSWORD: ${{ secrets.LOAD_PASSWORD }}
+        run: >-
+          docker run --rm -v "$PWD/load:/scripts:ro"
+          -e BASE_URL=https://${{ vars.SITE_ADDRESS }} -e LOAD_PASSWORD
+          grafana/k6 run /scripts/parties.js

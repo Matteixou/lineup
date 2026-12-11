@@ -31,11 +31,13 @@ import type {
   LiveMatchStore,
   Locks,
   Logger,
+  MatchMetrics,
   MatchRepository,
   Notifier,
   QueueEntry,
   Scheduler,
 } from './ports';
+import { noopMatchMetrics } from './ports';
 
 const SIDES: readonly Side[] = ['A', 'B'];
 
@@ -59,6 +61,8 @@ export interface MatchServiceDeps {
   logger: Logger;
   map: GameMap;
   timings: MatchTimings;
+  /** Mesures Prometheus ; aucune par défaut (tests). */
+  metrics?: MatchMetrics;
 }
 
 type Finished = Extract<MatchResult, { status: 'finished' }>;
@@ -79,7 +83,11 @@ function opponentOf(match: LiveMatch, side: Side): Opponent {
 }
 
 export class MatchService {
-  constructor(private readonly deps: MatchServiceDeps) {}
+  private readonly metrics: MatchMetrics;
+
+  constructor(private readonly deps: MatchServiceDeps) {
+    this.metrics = deps.metrics ?? noopMatchMetrics;
+  }
 
   // --- Création et chargement ------------------------------------------------------------------
 
@@ -177,6 +185,8 @@ export class MatchService {
     message: { matchId: string; turn: number; orders: Order[] },
   ): Promise<void> {
     const { live, clock, notifier } = this.deps;
+    // Début de la mesure de diffusion (NF02) : l'attente du verrou de la partie compte aussi.
+    const receivedAt = clock.now();
     await this.mutate(message.matchId, userId, async (match, side) => {
       if (match.phase !== 'planning') {
         throw new DomainError('wrong_phase', "La partie n'a pas encore commencé.");
@@ -195,17 +205,35 @@ export class MatchService {
         turn: message.turn,
       });
       const submitted = await live.orders(match.id, message.turn);
-      if (submitted.A && submitted.B) await this.resolve(match);
+      if (submitted.A && submitted.B) await this.resolve(match, receivedAt);
     });
   }
 
-  /** Résout le tour en cours avec les ordres reçus ; un camp sans ordres tient la position. */
-  private async resolve(match: LiveMatch): Promise<void> {
+  /**
+   * Résout le tour en cours avec les ordres reçus ; un camp sans ordres tient la position.
+   * `lockedAt` : instant du verrouillage du tour, point de départ de la mesure de diffusion.
+   */
+  private async resolve(match: LiveMatch, lockedAt: number): Promise<void> {
     const { live, matches, clock, scheduler, notifier, logger } = this.deps;
     const turn = match.state.turn;
     const submitted = await live.orders(match.id, turn);
     const orders: TurnOrders = { A: submitted.A ?? [], B: submitted.B ?? [] };
+    const computeStart = clock.now();
     const outcome = resolveTurnWithEvents(match.state, orders);
+    const messages = SIDES.map((side) => ({
+      side,
+      payload: {
+        matchId: match.id,
+        turn,
+        events: eventsFor(outcome.events, outcome.state, side),
+        view: viewFor(outcome.state, side),
+        score: { ...outcome.state.score },
+        rejected: outcome.rejected
+          .filter((r) => r.side === side)
+          .map(({ order, reason }) => ({ order, reason })),
+      },
+    }));
+    const resolutionMs = clock.now() - computeStart;
     for (const { side, reason } of outcome.rejected) {
       logger.warn(
         { matchId: match.id, turn, side, reason },
@@ -223,18 +251,10 @@ export class MatchService {
     match.state = outcome.state;
     scheduler.cancel(deadlineKey(match.id));
     await live.clearOrders(match.id, turn);
-    for (const side of SIDES) {
-      notifier.send(match.players[side].userId, 'turn:resolved', {
-        matchId: match.id,
-        turn,
-        events: eventsFor(outcome.events, outcome.state, side),
-        view: viewFor(outcome.state, side),
-        score: { ...outcome.state.score },
-        rejected: outcome.rejected
-          .filter((r) => r.side === side)
-          .map(({ order, reason }) => ({ order, reason })),
-      });
+    for (const { side, payload } of messages) {
+      notifier.send(match.players[side].userId, 'turn:resolved', payload);
     }
+    this.metrics.turnResolved({ resolutionMs, broadcastMs: clock.now() - lockedAt });
     if (outcome.state.result.status === 'finished') await this.finish(match, outcome.state.result);
     else await this.startTurn(match);
   }
@@ -273,7 +293,7 @@ export class MatchService {
       const match = await this.deps.live.load(matchId);
       if (!match || match.phase !== expected.phase || match.state.turn !== expected.turn) return;
       if (match.phase === 'waiting_ready') await this.abort(match, 'chargement incomplet');
-      else await this.resolve(match);
+      else await this.resolve(match, match.deadline);
     });
   }
 
@@ -473,6 +493,7 @@ export class MatchService {
         replayId: match.id,
       });
     }
+    this.metrics.matchEnded('finished');
     logger.info(
       { matchId: match.id, winner, reason: result.reason, turnsPlayed },
       'partie terminée',
@@ -511,6 +532,7 @@ export class MatchService {
         replayId: null,
       });
     }
+    this.metrics.matchEnded('aborted');
     logger.info({ matchId: match.id, ready: match.ready }, `partie annulée : ${why}`);
   }
 

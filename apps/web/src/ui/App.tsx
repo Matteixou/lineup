@@ -95,6 +95,10 @@ export function App() {
       {screen}
       <footer className={`app-footer${inMatch ? ' compact' : ''}`}>
         <p>{t('app.footer')}</p>
+        <nav className="legal-links" aria-label={t('app.legal.nav')}>
+          <a href="/mentions-legales.html">{t('app.legal.notice')}</a>
+          <a href="/confidentialite.html">{t('app.legal.privacy')}</a>
+        </nav>
         <p className="credits">
           <a href="https://game-icons.net">{t('app.credits.icons')}</a> ({t('app.credits.authors')},{' '}
           <a href="https://creativecommons.org/licenses/by/3.0/deed.fr">

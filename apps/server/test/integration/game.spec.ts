@@ -123,6 +123,18 @@ describe('partie complète entre deux clients scripts', () => {
     }
   });
 
+  it('expose sur /metrics la résolution et la diffusion de chaque tour, et la partie terminée', async () => {
+    const response = await fetch(`${h.url}/metrics`);
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const count = (name: string): number =>
+      Number(new RegExp(`^${name} (\\d+)`, 'm').exec(text)?.[1] ?? Number.NaN);
+    expect(count('lineup_turn_resolution_seconds_count')).toBe(replay.turns.length);
+    expect(count('lineup_turn_broadcast_seconds_count')).toBe(replay.turns.length);
+    expect(text).toMatch(/^lineup_matches_ended_total\{outcome="finished"\} 1$/m);
+    expect(text).toMatch(/^lineup_matches_active 0$/m);
+  });
+
   it('aucun paquet ne contient une unité ennemie vivante hors de la vision du joueur (anti-wallhack)', () => {
     let checks = 0;
     for (const [client, side] of [

@@ -154,6 +154,28 @@ p {
   font-size: 0.875rem;
 }
 
+.demo {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.demo h3 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.demo-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
 kbd {
   display: inline-block;
   min-width: 1.5em;
@@ -672,6 +694,13 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
 .app-footer .credits {
   margin-top: 0.25rem;
   font-size: 0.75rem;
+}
+
+.app-footer .legal-links {
+  display: flex;
+  justify-content: center;
+  gap: 1.25rem;
+  margin-top: 0.25rem;
 }
 
 .app-footer a {

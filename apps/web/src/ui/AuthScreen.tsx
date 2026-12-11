@@ -1,7 +1,8 @@
-import { LoginBody, RegisterBody } from '@lineup/protocol';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { LoginBody, RegisterBody, type DemoAccounts } from '@lineup/protocol';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { client } from '../client/game-client';
 import { t, type MessageKey } from '../i18n';
+import { api } from '../net/api';
 import { apiErrorText, apiFieldErrors, type AuthField } from './errors';
 import { BoardArt, Icon, type IconName } from './icons';
 
@@ -44,7 +45,36 @@ export function AuthScreen() {
   const id = useId();
   const titleId = `${id}-title`;
 
+  const [demo, setDemo] = useState<DemoAccounts | null>(null);
+
   const fields = mode === 'login' ? (['email', 'password'] as const) : ORDER;
+
+  // Comptes de démo publics, s'il y en a sur ce serveur (404 sinon : rien à afficher).
+  useEffect(() => {
+    let active = true;
+    api.request<DemoAccounts>('GET', '/demo').then(
+      (found) => {
+        if (active) setDemo(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function loginDemo(email: string, password: string) {
+    setPending(true);
+    setErrors({});
+    setFormError(null);
+    try {
+      await client.login({ email, password });
+    } catch (error) {
+      setFormError(apiErrorText(error));
+    } finally {
+      setPending(false);
+    }
+  }
 
   function focusFirst(found: Errors) {
     const first = ORDER.find((f) => found[f]);
@@ -169,6 +199,25 @@ export function AuthScreen() {
           {t(mode === 'login' ? 'auth.toRegister' : 'auth.toLogin')}
         </button>
         <p className="tip">{t('auth.twoPlayers')}</p>
+        {demo ? (
+          <section className="demo" aria-labelledby={`${id}-demo`}>
+            <h3 id={`${id}-demo`}>{t('auth.demo.title')}</h3>
+            <p className="hint">{t('auth.demo.text')}</p>
+            <div className="demo-buttons">
+              {demo.accounts.map((account) => (
+                <button
+                  key={account.username}
+                  className="button"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void loginDemo(account.email, demo.password)}
+                >
+                  {t('auth.demo.button', { name: account.username })}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </section>
     </main>
   );

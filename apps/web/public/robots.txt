@@ -1,0 +1,3 @@
+# Lineup : tout le site peut être indexé, sauf l'API.
+User-agent: *
+Disallow: /api/

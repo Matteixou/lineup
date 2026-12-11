@@ -111,18 +111,26 @@ test('deux joueurs terminent une partie, à la souris et au clavier', async ({ b
   await Promise.all(contexts.map((c) => c.close()));
 });
 
-test('pages d’accueil accessibles et session gardée en mémoire seulement', async ({ page }) => {
+test('pages d’accueil accessibles et session gardée en mémoire seulement', async ({
+  page,
+  browserName,
+}) => {
   const problems = watchProblems(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('connexion.png') });
+  // Captures pour relire le rendu, sauf sous WebKit : la capture y pose dans la page une feuille de
+  // style en ligne que la CSP du jeu bloque, et watchProblems la relèverait.
+  const capture = async (name: string) => {
+    if (browserName !== 'webkit') await page.screenshot({ path: test.info().outputPath(name) });
+  };
+  await capture('connexion.png');
   const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
   const auth = await new AxeBuilder({ page }).withTags(tags).analyze();
   expect(auth.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
 
   const name = uniqueName('carol');
   await register(page, name);
-  await page.screenshot({ path: test.info().outputPath('accueil.png') });
+  await capture('accueil.png');
   const lobby = await new AxeBuilder({ page }).withTags(tags).analyze();
   expect(lobby.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
 
@@ -158,5 +166,22 @@ test('pages d’accueil accessibles et session gardée en mémoire seulement', a
   await page.getByLabel('Mot de passe').fill('motdepasse-e2e-solide');
   await page.getByRole('button', { name: 'Se connecter' }).click();
   await expect(page.getByRole('alert')).toHaveText('E-mail ou mot de passe incorrect.');
+
+  // Pages légales, liées depuis le pied de page de chaque écran, accessibles.
+  for (const [link, title] of [
+    ['Mentions légales', 'Mentions légales'],
+    ['Confidentialité', 'Politique de confidentialité'],
+  ] as const) {
+    await page.goto('/');
+    await page
+      .getByRole('navigation', { name: 'Informations légales' })
+      .getByRole('link', { name: link })
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    const legal = await new AxeBuilder({ page }).withTags(tags).analyze();
+    expect(legal.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
+    await page.getByRole('link', { name: 'Retour au jeu' }).click();
+    await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
+  }
   expect(problems).toEqual([]);
 });

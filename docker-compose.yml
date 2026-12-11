@@ -1,6 +1,10 @@
-# Développement local : PostgreSQL 17 et Redis 7. Le serveur tourne sur la machine (`pnpm dev`).
-# Ports hôtes décalés (5433, 6380) pour cohabiter avec une installation locale existante.
-# Le serveur et le front conteneurisés arrivent avec le déploiement (jalon J4).
+# Développement local : PostgreSQL 17 et Redis 7. Le serveur et le front tournent sur la machine
+# (`pnpm dev`). Ports hôtes décalés (5433, 6380) pour cohabiter avec une installation locale.
+#
+# Tout le jeu en conteneurs, en une commande, sur http://localhost:8080 :
+#   docker compose --profile app up --build
+# Port 8080 déjà pris : WEB_HOST_PORT=8090 docker compose --profile app up --build
+# Mêmes images qu'en production (docker-compose.prod.yml), sans HTTPS ni secret réel.
 name: lineup
 
 services:
@@ -33,6 +37,44 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/server/Dockerfile, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://lineup:lineup@postgres:5432/lineup
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  server:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/server/Dockerfile, target: runtime }
+    init: true
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://lineup:lineup@postgres:5432/lineup
+      REDIS_URL: redis://redis:6379
+      # Valeurs de développement : HTTP simple, et deux onglets de la même machine peuvent jouer
+      # une partie classée l'un contre l'autre.
+      JWT_SECRET: dev-only-secret-change-me-dev-only-secret
+      COOKIE_SECURE: 'false'
+      CORS_ORIGIN: http://localhost:${WEB_HOST_PORT:-8080}
+      TRUST_PROXY: 'true'
+      RANKED_SAME_IP_ALLOWED: 'true'
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment:
+      SITE_ADDRESS: ':80'
+    ports:
+      - '${WEB_HOST_PORT:-8080}:80'
+    depends_on:
+      server: { condition: service_healthy }
 
 volumes:
   pgdata:

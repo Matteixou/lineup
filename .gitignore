@@ -3,6 +3,9 @@ dist
 coverage
 .turbo
 .env
+# Fichiers d'environnement locaux (secrets) ; seuls les modèles *.example sont commités.
+.env.*
+!.env.*example
 *.log
 .DS_Store
 playwright-report

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { client } from '../src/client/game-client';
-import { ApiError } from '../src/net/api';
+import { ApiError, api } from '../src/net/api';
 import { AuthScreen } from '../src/ui/AuthScreen';
 
 afterEach(() => {
@@ -75,5 +75,32 @@ describe('AuthScreen (F01, F02)', () => {
     expect(screen.getByRole('alert').textContent).toBe('Ce pseudo est déjà pris.');
     expect(screen.getByLabelText('Pseudo').getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(screen.getByLabelText('Pseudo'));
+  });
+
+  it('propose les comptes de démo du serveur et s’y connecte en un clic', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'request').mockResolvedValue({
+      accounts: [
+        { username: 'demo1', email: 'demo1@lineup.example' },
+        { username: 'demo2', email: 'demo2@lineup.example' },
+      ],
+      password: 'mot-de-passe-demo',
+    });
+    const login = vi.spyOn(client, 'login').mockResolvedValue();
+    render(<AuthScreen />);
+    await user.click(await screen.findByRole('button', { name: 'Jouer avec demo2' }));
+    expect(login).toHaveBeenCalledWith({
+      email: 'demo2@lineup.example',
+      password: 'mot-de-passe-demo',
+    });
+  });
+
+  it('n’affiche rien quand le serveur n’a pas de compte de démo', async () => {
+    const request = vi.spyOn(api, 'request').mockRejectedValue(new Error('404'));
+    render(<AuthScreen />);
+    await vi.waitFor(() => {
+      expect(request).toHaveBeenCalledWith('GET', '/demo');
+    });
+    expect(screen.queryByText('Comptes de démo')).toBeNull();
   });
 });

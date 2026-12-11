@@ -3,13 +3,51 @@
 Jeu tactique 1v1 en tours simultanés, jouable dans le navigateur. Projet portfolio full stack :
 serveur autoritaire, moteur déterministe, brouillard de guerre calculé côté serveur.
 
-> **État : jalon J3 (interface jouable), prêt pour un essai à deux personnes.** Le front React et
-> PixiJS couvre l'inscription, la file d'attente, la partie (aperçu des ordres, résolution animée,
-> brouillard, score et minuterie), la reprise après coupure, l'abandon et la suppression du compte.
-> Deux tests de bout en bout jouent dans deux navigateurs isolés : une partie complète jusqu’à la
-> victoire aux objectifs, et un combat classé (capacités, tirs, abandon).
+![Un combat vu par le camp A : ordres, sprint, révélation, tirs, mise hors de combat](docs/media/partie.gif)
+
+<sub>Partie réelle jouée par deux navigateurs pilotés par Playwright contre la pile de production
+locale ; régénérée par `e2e/gif.spec.ts` (`RECORD_GIF=1`).</sub>
+
+> **État : jalon J4 (MVP prêt à mettre en ligne).** Le jeu complet tourne en conteneurs derrière
+> Caddy (HTTPS), avec CI, déploiement continu, métriques Prometheus, comptes de démo, pages
+> légales et un test de charge k6 de 200 parties simultanées. Reste la mise en ligne elle-même
+> (VPS, nom de domaine, dépôt public) : voir [docs/deploiement.md](docs/deploiement.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Navigateur
+    UI[React + Zustand] --> Pixi[Plateau PixiJS]
+  end
+  UI -- HTTPS : REST /api/v1 --> Caddy
+  UI -- WSS : Socket.IO /ws/v1 --> Caddy
+  subgraph VPS[VPS, Docker Compose]
+    Caddy[Caddy : HTTPS, front statique, CSP] --> Server
+    Server[Serveur Node : Fastify + Socket.IO] --> Engine[[Moteur pur @lineup/engine]]
+    Server --> Redis[(Redis : parties en cours, file)]
+    Server --> PG[(PostgreSQL : comptes, historique)]
+    Backup[pg_dump quotidien] --> PG
+  end
+  Prometheus -. /metrics, réseau interne .-> Server
+```
+
+Le client propose des ordres, le serveur décide : il résout chaque tour avec le moteur et n'envoie
+à chaque joueur que sa vue filtrée (brouillard calculé côté serveur). Le même moteur tourne dans le
+navigateur pour l'aperçu des ordres. Décisions détaillées dans [docs/adr](docs/adr).
 
 ## Démarrer
+
+### En une commande (Docker seul)
+
+```sh
+docker compose --profile app up --build
+```
+
+Le jeu répond sur http://localhost:8080 : mêmes images qu'en production, sans HTTPS. Port déjà
+pris : `WEB_HOST_PORT=8090` devant la commande.
+
+### Pour développer
 
 Prérequis : Node.js 22 ou plus récent (24 LTS conseillé), pnpm et Docker.
 
@@ -40,8 +78,11 @@ pnpm test          # tous les tests ; ceux du serveur démarrent PostgreSQL et R
 pnpm coverage      # couverture (seuil du moteur : 90 %)
 pnpm lint          # ESLint (TypeScript strict, cycles, déterminisme du moteur, domaine hexagonal)
 pnpm typecheck
-pnpm e2e           # bout en bout (Playwright, Edge installé) : front construit + vrai serveur
+pnpm e2e           # bout en bout : Chromium (Edge installé), Firefox et WebKit
+                   # (une fois : pnpm exec playwright install firefox webkit)
 ```
+
+Test de charge k6 (200 parties simultanées pendant 10 minutes) : voir [load/README.md](load/README.md).
 
 Boucles rapides, sans Docker : `pnpm --filter @lineup/engine test:quick` (400 parties) et
 `pnpm --filter @lineup/server test:unit` (domaine du serveur, horloge et stockage simulés).
@@ -53,6 +94,9 @@ apps/
   server/       Fastify, Socket.IO, Prisma, Redis : src/domain (hexagonal) et src/adapters
   web/          React 19, Vite, Zustand ; plateau en PixiJS 8 (WebGL), chargé à la demande
 e2e/            tests de bout en bout (Playwright) : deux navigateurs, une partie et un combat
+load/           test de charge k6 (Socket.IO écrit à la main sur WebSocket)
+deploy/         Caddyfile et script de déploiement du VPS
+.github/        CI (qualité, E2E sur trois moteurs, audit, images, déploiement), charge hebdomadaire
 packages/
   engine/       moteur pur : règles, vision, PRNG, empreinte d'état (aucune I/O)
   protocol/     schémas Zod du contrat REST et WebSocket, vérifiés contre les types du moteur
@@ -61,7 +105,8 @@ maps/           cartes en JSON versionné (Carrefour, symétrique par rotation d
 docs/
   regles.md     règles détaillées : tous les arbitrages que le cahier des charges laissait ouverts
   protocole.md  routes REST, événements WebSocket, déroulement d'une partie
-  adr/          décisions d'architecture (serveur autoritaire, serveur, client)
+  deploiement.md  pile de production, mise en place du VPS, déploiement continu, sauvegardes
+  adr/          décisions d'architecture (serveur autoritaire, serveur, client, mise en ligne)
   design/       prompts de génération des visuels (Gemini), non utilisés depuis la refonte
 ```
 
@@ -97,6 +142,13 @@ const evenements = eventsFor(events, next, 'A');
 | F12, F14, F16 : animation, reprise, minuterie côté client                               | `apps/web/test/match-state.spec.ts`, `game-client.spec.ts`               |
 | J3 : partie complète dans deux navigateurs, clavier, CSP, accessibilité (axe)           | `e2e/match.spec.ts`                                                      |
 | J3 : combat classé à l’écran : capacités, tirs, animation passée, abandon, ELO          | `e2e/combat.spec.ts`                                                     |
+| NF08 : les mêmes parcours sur Chromium, Firefox et WebKit                               | `playwright.config.ts` (trois projets)                                   |
+| NF02, NF05 : 200 parties simultanées, diffusion p95 < 200 ms, 0 erreur                  | `load/parties.js` (k6), résultats dans `load/README.md`                  |
+| NF02 : métriques Prometheus de résolution et de diffusion                               | `test/unit/metrics.spec.ts`, `game.spec.ts`                              |
+| NF04 : JS initial < 300 Ko gzip                                                         | `apps/web/scripts/check-size.mjs` (CI)                                   |
+| OpenAPI à jour avec les routes, comptes de démo protégés                                | `rest.spec.ts`                                                           |
+| Pages légales liées depuis chaque écran et accessibles                                  | `e2e/match.spec.ts`                                                      |
+| CSP identique entre la page construite et l'en-tête de Caddy                            | `apps/web/test/csp.spec.ts`                                              |
 
 ## Crédits
 
@@ -106,3 +158,9 @@ const evenements = eventsFor(events, next, 'A');
   `apps/web/scripts/game-icons.mjs`.
 - Polices : Barlow, Barlow Condensed et IBM Plex Mono, licence SIL Open Font License,
   auto-hébergées via Fontsource.
+
+## Documentation de l'API
+
+- REST : OpenAPI 3.1 servi par l'API sur `/api/v1/openapi.json` (corps de requête générés depuis
+  les schémas Zod partagés avec le front).
+- WebSocket : [docs/protocole.md](docs/protocole.md).

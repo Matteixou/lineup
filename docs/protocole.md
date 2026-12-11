@@ -16,15 +16,22 @@ validation refusée ou un conflit (409 : `username` ou `email` déjà pris) et l
 | `POST /auth/refresh`   | Nouveau jeton d'accès, cookie renouvelé     | 200, 401                             |
 | `POST /auth/logout`    | Révoque le jeton de rafraîchissement        | 204                                  |
 | `GET /me`              | Profil, ELO, statistiques, partie en cours  | 200, 401                             |
-| `DELETE /me`           | Suppression du compte (anonymisation, RGPD) | 204                                  |
+| `DELETE /me`           | Suppression du compte (anonymisation, RGPD) | 204, 403 (compte de démo)            |
 | `GET /users/:username` | Profil public                               | 200, 404                             |
 | `GET /health`          | État de PostgreSQL et Redis                 | 200, 503                             |
+| `GET /demo`            | Comptes de démo et leur mot de passe public | 200, 404 si aucun                    |
+| `GET /openapi.json`    | Description OpenAPI 3.1 de ces routes       | 200                                  |
 
 - **Jeton d'accès** : JWT HS256 de 15 minutes, envoyé en `Authorization: Bearer`.
 - **Jeton de rafraîchissement** : valeur opaque dans le cookie `lineup_rt` (`HttpOnly`,
   `SameSite=Strict`, `Path=/api/v1/auth`, `Secure` en production), à usage unique. Le rejouer
   révoque toute la famille de jetons (vol présumé).
 - **Force brute** : 5 échecs par minute, par IP et par compte, bloquent la connexion 15 minutes.
+- **Comptes de démo** : `demo1` et `demo2`, créés au démarrage si `DEMO_PASSWORD` est défini.
+  Leurs identifiants sont publics (affichés sur l'écran de connexion) : ils ne peuvent pas être
+  supprimés.
+- **Métriques** : `GET /metrics` (hors de `/api/v1`, format Prometheus) n'est pas relayé par Caddy
+  en production : réseau interne seulement.
 
 ## WebSocket (Socket.IO, namespace `/ws/v1`)
 

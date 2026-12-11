@@ -16,6 +16,9 @@ export const fr = {
   'app.credits.authors': 'Lorc, Delapouite et contributeurs',
   'app.credits.licence': 'licence CC BY 3.0',
   'app.credits.fonts': 'Polices : Barlow et IBM Plex Mono (licence OFL).',
+  'app.legal.nav': 'Informations légales',
+  'app.legal.notice': 'Mentions légales',
+  'app.legal.privacy': 'Confidentialité',
 
   'common.cancel': 'Annuler',
   'common.close': 'Fermer',
@@ -50,6 +53,10 @@ export const fr = {
   'auth.email.invalid': 'Adresse e-mail invalide.',
   'auth.password.invalid': 'Le mot de passe doit faire de 10 à 128 caractères.',
   'auth.required': 'Champ obligatoire.',
+  'auth.demo.title': 'Comptes de démo',
+  'auth.demo.text':
+    'Pour essayer sans vous inscrire : un compte par onglet, puis une partie non classée des deux côtés.',
+  'auth.demo.button': 'Jouer avec {name}',
   'auth.errors': 'Le formulaire contient des erreurs.',
   'auth.twoPlayers':
     'Pour jouer contre vous-même : une fenêtre normale et une fenêtre privée, avec deux comptes, en partie non classée.',

@@ -155,6 +155,20 @@ export interface LiveMatch {
   state: GameState;
 }
 
+/**
+ * Mesures de la boucle de jeu, exportées en Prometheus (NF01, NF02). Durées en millisecondes.
+ * « Verrouillage » : réception des ordres du second joueur, ou échéance du tour.
+ */
+export interface MatchMetrics {
+  turnResolved(durations: { resolutionMs: number; broadcastMs: number }): void;
+  matchEnded(outcome: 'finished' | 'aborted'): void;
+}
+
+export const noopMatchMetrics: MatchMetrics = {
+  turnResolved: () => undefined,
+  matchEnded: () => undefined,
+};
+
 export interface LiveMatchStore {
   load(matchId: string): Promise<LiveMatch | null>;
   save(match: LiveMatch): Promise<void>;

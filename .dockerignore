@@ -1,0 +1,16 @@
+# Contexte des images Docker : les sources seulement. Les dépendances sont installées dans l'image.
+**/node_modules
+**/dist
+**/coverage
+**/.turbo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+test-results
+playwright-report
+apps/server/src/generated
+docs
+e2e
+load
+*.log

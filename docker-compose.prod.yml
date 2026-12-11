@@ -1,0 +1,127 @@
+# Production (et préproduction) sur un seul VPS : Caddy (HTTPS et front), serveur de jeu, PostgreSQL,
+# Redis et sauvegardes quotidiennes. Variables dans .env (modèle : .env.prod.example).
+# Mode d'emploi : docs/deploiement.md.
+#
+# Une seule instance du serveur : verrous et minuteries vivent dans le process (ADR 0002). Une mise à
+# jour arrête puis redémarre le conteneur ; les parties en cours reprennent depuis Redis (NF07).
+name: lineup-prod
+
+# Journaux JSON à rotation : 50 Mo au plus par service (politique de confidentialité).
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+services:
+  web:
+    <<: *logging
+    image: ${IMAGE_PREFIX:-lineup}/web:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS est obligatoire (nom de domaine)}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      server: { condition: service_healthy }
+    restart: unless-stopped
+
+  server:
+    <<: *logging
+    image: ${IMAGE_PREFIX:-lineup}/server:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: apps/server/Dockerfile, target: runtime }
+    init: true
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://lineup:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est obligatoire}@postgres:5432/lineup
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET est obligatoire (32 caractères au moins)}
+      CORS_ORIGIN: https://${SITE_ADDRESS}
+      # Derrière Caddy, qui remplace tout X-Forwarded-For venu du client : l'IP lue est la vraie.
+      TRUST_PROXY: 'true'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Parties classées entre comptes de même IP : à laisser à false en production (décision du
+      # 11 décembre 2026). La préproduction peut l'ouvrir pour les tests de bout en bout.
+      RANKED_SAME_IP_ALLOWED: ${RANKED_SAME_IP_ALLOWED:-false}
+      # Mot de passe public des comptes de démo demo1 et demo2 ; vide : pas de compte de démo.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  migrate:
+    <<: *logging
+    image: ${IMAGE_PREFIX:-lineup}/server-migrate:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: apps/server/Dockerfile, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://lineup:${POSTGRES_PASSWORD}@postgres:5432/lineup
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+
+  postgres:
+    <<: *logging
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lineup
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: lineup
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lineup -d lineup']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    <<: *logging
+    image: redis:7-alpine
+    # AOF : les parties en cours survivent à un redémarrage (NF07).
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Sauvegarde PostgreSQL quotidienne, gardée 7 jours (cahier des charges, section 10).
+  backup:
+    <<: *logging
+    image: postgres:17-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: lineup
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: lineup
+    volumes:
+      - backups:/backups
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        while true; do
+          pg_dump --format=custom --file="/backups/lineup-$$(date +%Y%m%d-%H%M%S).dump" && echo "sauvegarde faite"
+          find /backups -name 'lineup-*.dump' -mtime +6 -delete
+          sleep 86400
+        done
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
+  backups:

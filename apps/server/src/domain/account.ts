@@ -1,5 +1,6 @@
 /** Profil (F03) et suppression du compte (F04, RGPD). */
 import type { MeResponse, PublicProfile } from '@lineup/protocol';
+import { isDemoAccount } from './demo';
 import { DomainError } from './errors';
 import type { MatchService } from './match-service';
 import type { Matchmaker } from './matchmaking';
@@ -48,6 +49,13 @@ export class AccountService {
    * Le pseudo est remplacé par un identifiant neutre ; l'historique des parties est conservé.
    */
   async delete(userId: string): Promise<void> {
+    const user = await this.deps.users.findById(userId);
+    if (user && isDemoAccount(user.username)) {
+      throw new DomainError(
+        'forbidden',
+        'Les comptes de démonstration ne peuvent pas être supprimés.',
+      );
+    }
     await this.deps.matchmaker.leaveIfQueued(userId);
     await this.deps.matches.forfeitActive(userId);
     await this.deps.users.anonymize(userId, new Date(this.deps.clock.now()), `deleted-${userId}`);

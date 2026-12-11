@@ -1,5 +1,11 @@
 /** API REST sur une vraie base PostgreSQL et un vrai Redis : cas nominaux et erreurs. */
-import type { AuthResponse, MeResponse, Problem, PublicProfile } from '@lineup/protocol';
+import type {
+  AuthResponse,
+  DemoAccounts,
+  MeResponse,
+  Problem,
+  PublicProfile,
+} from '@lineup/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ScriptClient } from '../../scripts/script-client';
 import { startHarness, type Harness } from './harness';
@@ -214,7 +220,60 @@ describe('DELETE /me (F04, RGPD)', () => {
   });
 });
 
+describe('comptes de démo (livrables)', () => {
+  it('404 tant que DEMO_PASSWORD est absent', async () => {
+    expectProblem(await h.client().request('GET', '/demo'), 404);
+  });
+
+  it('créés au démarrage, annoncés par GET /demo, utilisables et impossibles à supprimer', async () => {
+    await h.close();
+    const password = 'mot-de-passe-demo-test';
+    h = await startHarness({ demoPassword: password });
+    const demo = await h.client().request<DemoAccounts>('GET', '/demo');
+    expect(demo.status).toBe(200);
+    expect(demo.body).toEqual({
+      accounts: [
+        { username: 'demo1', email: 'demo1@lineup.example' },
+        { username: 'demo2', email: 'demo2@lineup.example' },
+      ],
+      password,
+    });
+
+    for (const account of demo.body.accounts) {
+      const c = new ScriptClient(h.url, { ...account, password });
+      expect((await c.login()).status).toBe(200);
+      expectProblem(await c.request('DELETE', '/me', { auth: true }), 403);
+    }
+    // Un second démarrage ne recrée rien.
+    await h.close();
+    h = await startHarness({ demoPassword: password });
+    expect(
+      await h.server.prisma.user.count({ where: { username: { in: ['demo1', 'demo2'] } } }),
+    ).toBe(2);
+  });
+});
+
 describe('transverse', () => {
+  it('GET /openapi.json documente chaque route REST, qui existe bien', async () => {
+    const result = await h.client().request<{
+      openapi: string;
+      paths: Record<string, Record<string, unknown>>;
+    }>('GET', '/openapi.json');
+    expect(result.status).toBe(200);
+    expect(result.body.openapi).toBe('3.1.0');
+    const documented = Object.entries(result.body.paths).flatMap(([path, methods]) =>
+      Object.keys(methods).map((method) => ({
+        method: method.toUpperCase() as 'GET',
+        url: `/api/v1${path.replace(/\{(\w+)\}/g, ':$1')}`,
+      })),
+    );
+    // Autant de routes que d'appels api.get/post/delete dans http-app.ts.
+    expect(documented).toHaveLength(10);
+    for (const route of documented) {
+      expect(h.server.http.hasRoute(route), `${route.method} ${route.url}`).toBe(true);
+    }
+  });
+
   it('GET /health vérifie la base et Redis', async () => {
     const result = await h.client().request('GET', '/health');
     expect(result.status).toBe(200);

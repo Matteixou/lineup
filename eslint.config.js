@@ -112,6 +112,16 @@ export default tseslint.config(
     },
   },
   {
+    // Scénarios k6 (load/) : exécutés par k6, qui fournit __ENV et ses modules k6/*.
+    files: ['load/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: { __ENV: 'readonly', __VU: 'readonly', __ITER: 'readonly', console: 'readonly' },
+      parserOptions: { projectService: false, project: null },
+    },
+    rules: { 'import-x/no-unresolved': ['error', { ignore: ['^k6(/|$)'] }] },
+  },
+  {
     // Scripts Node de génération (icônes) : hors des projets TypeScript, sans vérification de types.
     files: ['**/scripts/**/*.mjs'],
     extends: [tseslint.configs.disableTypeChecked],

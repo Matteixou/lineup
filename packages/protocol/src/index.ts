@@ -89,6 +89,12 @@ export interface PlayerStats {
   draws: number;
 }
 
+/** GET /demo : les deux comptes de démonstration et leur mot de passe, public par nature. */
+export interface DemoAccounts {
+  accounts: { username: string; email: string }[];
+  password: string;
+}
+
 /** GET /me : profil privé (F03). */
 export interface MeResponse {
   id: string;

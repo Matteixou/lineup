@@ -29,6 +29,7 @@ const Env = z.object({
   COOKIE_SECURE: bool.optional(),
   TRUST_PROXY: bool.default(false),
   RANKED_SAME_IP_ALLOWED: bool.optional(),
+  DEMO_PASSWORD: z.string().min(10, 'DEMO_PASSWORD doit faire au moins 10 caractères').optional(),
   READY_MS: ms.default(10_000),
   TURN_MS: ms.default(30_000),
   GRACE_MS: ms.default(60_000),
@@ -53,6 +54,8 @@ export interface Config {
   trustProxy: boolean;
   /** Parties classées entre comptes de même IP : interdites en production (anti multi-comptes). */
   rankedSameIpAllowed: boolean;
+  /** Mot de passe public des deux comptes de démo ; sans lui, ils ne sont pas créés. */
+  demoPassword: string | null;
   timings: { readyMs: number; turnMs: number; graceMs: number };
   matchmakingTickMs: number;
   queueStatusMs: number;
@@ -91,6 +94,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     cookieSecure: env.COOKIE_SECURE ?? production,
     trustProxy: env.TRUST_PROXY,
     rankedSameIpAllowed: env.RANKED_SAME_IP_ALLOWED ?? !production,
+    demoPassword: env.DEMO_PASSWORD ?? null,
     timings: { readyMs: env.READY_MS, turnMs: env.TURN_MS, graceMs: env.GRACE_MS },
     matchmakingTickMs: env.MATCHMAKING_TICK_MS,
     queueStatusMs: env.QUEUE_STATUS_MS,

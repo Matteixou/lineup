@@ -1,0 +1,38 @@
+# Caddy : HTTPS automatique (Let's Encrypt) pour SITE_ADDRESS, front statique et relais vers le
+# serveur de jeu. SITE_ADDRESS vaut un nom de domaine en production, `localhost` pour essayer la
+# pile en local (certificat de l'autorité interne de Caddy) ou `:80` pour du HTTP simple.
+{
+	admin off
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	# API REST et WebSocket. Seuls ces chemins atteignent le serveur : /metrics reste interne.
+	@backend path /api/* /socket.io/*
+	handle @backend {
+		reverse_proxy server:4000
+	}
+
+	handle {
+		root * /srv
+		# Même politique que la balise meta du build (apps/web/vite.config.ts), plus frame-ancestors,
+		# qu'une balise meta ne peut pas porter. Un test vérifie que les deux restent alignées.
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

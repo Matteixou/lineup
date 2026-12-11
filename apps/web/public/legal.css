@@ -1,0 +1,96 @@
+/* Pages légales : statiques, lisibles sans JavaScript, sous la même CSP que le jeu. */
+:root {
+  color-scheme: dark;
+  --bg: #14150f;
+  --panel: #1b1c16;
+  --border: #34352b;
+  --text: #ece5d3;
+  --muted: #aca692;
+  --objective: #d9a93a;
+  --mine: #5fb0ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    1rem/1.6 system-ui,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+header,
+main,
+footer {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem;
+}
+
+header {
+  border-bottom: 1px solid var(--border);
+}
+
+header a {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0.5rem 0 1rem;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+h2 {
+  margin-top: 2rem;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--border);
+  font-size: 1.2rem;
+}
+
+a {
+  color: var(--mine);
+}
+
+a:focus-visible {
+  outline: 3px solid var(--objective);
+  outline-offset: 2px;
+}
+
+.todo {
+  color: var(--objective);
+  font-weight: 600;
+}
+
+.updated,
+footer {
+  color: var(--muted);
+}
+
+footer {
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}

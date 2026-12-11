@@ -15,11 +15,13 @@ import {
 import { buildHttpApp } from './adapters/http/http-app';
 import { RedisAttemptLimiter, RedisLiveMatchStore, RedisQueueStore } from './adapters/redis/stores';
 import { attachGateway, createSocketServer, SocketNotifier } from './adapters/socket/gateway';
+import { PrometheusMetrics } from './adapters/system/metrics';
 import { JwtAccessTokens, argon2Hasher } from './adapters/system/security';
 import { KeyedMutex, TimerScheduler, nodeCrypto, systemClock } from './adapters/system/system';
 import type { Config } from './config';
 import { AccountService } from './domain/account';
 import { AuthService } from './domain/auth';
+import { DEMO_ACCOUNTS, ensureDemoAccounts } from './domain/demo';
 import { MatchService } from './domain/match-service';
 import { Matchmaker } from './domain/matchmaking';
 import type { Clock, PasswordHasher } from './domain/ports';
@@ -81,6 +83,12 @@ export async function createServer(
 
   const users = new PrismaUserRepository(prisma);
   const live = new RedisLiveMatchStore(redis);
+  // Le serveur Socket.IO n'existe qu'après Fastify : la jauge le lit au moment de la collecte.
+  let io: LineupIo | null = null;
+  const metrics = new PrometheusMetrics({
+    activeMatches: async () => (await live.listActive()).length,
+    connectedSockets: () => io?.engine.clientsCount ?? 0,
+  });
 
   const matches = new MatchService({
     live,
@@ -93,6 +101,7 @@ export async function createServer(
     logger,
     map: config.map,
     timings: config.timings,
+    metrics,
   });
   const matchmaker = new Matchmaker({
     queue: new RedisQueueStore(redis),
@@ -126,6 +135,13 @@ export async function createServer(
     auth,
     account,
     newRequestId: () => nodeCrypto.uuid(),
+    metrics,
+    demo: config.demoPassword
+      ? {
+          accounts: DEMO_ACCOUNTS.map(({ username, email }) => ({ username, email })),
+          password: config.demoPassword,
+        }
+      : null,
     health: async () => {
       const [database, cache] = await Promise.allSettled([
         prisma.$queryRaw`SELECT 1`,
@@ -139,11 +155,12 @@ export async function createServer(
       trustProxy: config.trustProxy,
     },
   });
-  const io = createSocketServer(http.server, config.corsOrigin);
+  const socketServer = createSocketServer(http.server, config.corsOrigin);
+  io = socketServer;
   let ticker: NodeJS.Timeout | null = null;
   let shuttingDown = false;
   attachGateway({
-    io,
+    io: socketServer,
     notifier,
     auth,
     matchmaker,
@@ -157,7 +174,7 @@ export async function createServer(
     config,
     logger,
     http,
-    io,
+    io: socketServer,
     prisma,
     redis,
     matches,
@@ -165,6 +182,9 @@ export async function createServer(
     scheduler,
     async listen() {
       const url = await http.listen({ host: config.host, port: config.port });
+      if (config.demoPassword) {
+        await ensureDemoAccounts({ auth, users, password: config.demoPassword, logger });
+      }
       const dequeued = await matchmaker.reset();
       const recovered = await matches.recover();
       if (recovered > 0 || dequeued > 0) {
@@ -181,9 +201,9 @@ export async function createServer(
       shuttingDown = true;
       if (ticker) clearInterval(ticker);
       scheduler.stop();
-      io.disconnectSockets(true);
+      socketServer.disconnectSockets(true);
       await new Promise<void>((resolve) => {
-        void io.close(() => {
+        void socketServer.close(() => {
           resolve();
         });
       });

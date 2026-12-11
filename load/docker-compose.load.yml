@@ -1,0 +1,15 @@
+# Surcharge de docker-compose.prod.yml pour le test de charge en local : la pile tient dans 2 vCPU et
+# 4 Go, comme le VPS visé (NF05). Approximation : un cœur de cette machine n'est pas un vCPU partagé.
+services:
+  server:
+    cpus: 1.25
+    mem_limit: 1536m
+  postgres:
+    cpus: 0.4
+    mem_limit: 1g
+  redis:
+    cpus: 0.15
+    mem_limit: 256m
+  web:
+    cpus: 0.2
+    mem_limit: 256m

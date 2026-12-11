@@ -10,6 +10,7 @@ import {
   LoginBody,
   RegisterBody,
   type AuthResponse,
+  type DemoAccounts,
   type Problem,
 } from '@lineup/protocol';
 import Fastify, {
@@ -23,6 +24,7 @@ import { z } from 'zod';
 import type { AccountService } from '../../domain/account';
 import type { AuthService, Session } from '../../domain/auth';
 import { DomainError, type DomainErrorCode } from '../../domain/errors';
+import { openApiDocument } from './openapi';
 import type { UserRecord } from '../../domain/ports';
 
 export const REFRESH_COOKIE = 'lineup_rt';
@@ -35,6 +37,10 @@ export interface HttpDeps {
   /** Sonde de santé : base et Redis. */
   health: () => Promise<{ database: boolean; redis: boolean }>;
   newRequestId: () => string;
+  /** Comptes de démo annoncés sur l'écran de connexion ; null si DEMO_PASSWORD est absent. */
+  demo?: DemoAccounts | null;
+  /** Métriques Prometheus, servies hors de /api : Caddy ne relaie pas /metrics. */
+  metrics?: { contentType: string; render: () => Promise<string> };
   options: { corsOrigin: string; cookieSecure: boolean; trustProxy: boolean };
 }
 
@@ -241,6 +247,16 @@ export async function buildHttpApp(deps: HttpDeps): Promise<FastifyInstance> {
         return account.publicProfile(username);
       });
 
+      const document = openApiDocument();
+      api.get('/openapi.json', () => document);
+
+      api.get('/demo', async (_request, reply) => {
+        if (!deps.demo) {
+          throw new DomainError('not_found', 'Pas de compte de démonstration sur ce serveur.');
+        }
+        return reply.send(deps.demo);
+      });
+
       api.get('/health', async (_request, reply) => {
         const checks = await deps.health();
         const ok = checks.database && checks.redis;
@@ -251,6 +267,14 @@ export async function buildHttpApp(deps: HttpDeps): Promise<FastifyInstance> {
     },
     { prefix: API_PREFIX },
   );
+
+  const { metrics } = deps;
+  if (metrics) {
+    // Lu toutes les 15 s par Prometheus : journalisé seulement en cas de problème.
+    app.get('/metrics', { logLevel: 'warn' }, async (_request, reply) =>
+      reply.type(metrics.contentType).send(await metrics.render()),
+    );
+  }
 
   return app;
 }
